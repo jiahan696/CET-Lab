@@ -370,29 +370,63 @@ class ListenDrillView:
                         on_click=lambda: self._manual_item(paper),
                     )
                 )
+            actions.append(
+                action_button(
+                    "导入试卷",
+                    icon=ft.Icons.UPLOAD_FILE_ROUNDED,
+                    variant="secondary",
+                    height=38,
+                    font_size=12.5,
+                    on_click=lambda: self.app.navigate("import"),
+                )
+            )
+            if self._items:
+                actions.append(
+                    action_button(
+                        "删除切分",
+                        icon=ft.Icons.CLEAR_ALL_ROUNDED,
+                        variant="secondary",
+                        height=38,
+                        font_size=12.5,
+                        on_click=lambda: self._clear_segments(paper),
+                    )
+                )
+            actions.append(
+                action_button(
+                    "删除此卷",
+                    icon=ft.Icons.DELETE_OUTLINE_ROUNDED,
+                    variant="danger",
+                    height=38,
+                    font_size=12.5,
+                    on_click=lambda: self._delete_paper(paper),
+                )
+            )
         return self._card(
-            ft.Row(
+            ft.Column(
                 [
-                    ft.Column(
+                    ft.Row(
                         [
-                            ft.Text("试卷", size=10, color=FAINT, weight=ft.FontWeight.W_600),
-                            picker,
+                            ft.Column(
+                                [
+                                    ft.Text("试卷", size=10, color=FAINT, weight=ft.FontWeight.W_600),
+                                    picker,
+                                ],
+                                spacing=2,
+                            ),
+                            ft.Column(
+                                [
+                                    ft.Text("识别模型", size=10, color=FAINT, weight=ft.FontWeight.W_600),
+                                    model_picker,
+                                ],
+                                spacing=2,
+                            ),
                         ],
-                        spacing=2,
+                        spacing=14,
+                        vertical_alignment=ft.CrossAxisAlignment.END,
                     ),
-                    ft.Column(
-                        [
-                            ft.Text("识别模型", size=10, color=FAINT, weight=ft.FontWeight.W_600),
-                            model_picker,
-                        ],
-                        spacing=2,
-                    ),
-                    ft.Row(actions, spacing=8, tight=True, wrap=True),
+                    ft.Row(actions, spacing=8, wrap=True),
                 ],
-                spacing=14,
-                run_spacing=10,
-                wrap=True,
-                vertical_alignment=ft.CrossAxisAlignment.END,
+                spacing=10,
             ),
             padding=16,
         )
@@ -717,7 +751,7 @@ class ListenDrillView:
                                 icon=ft.Icons.PLAY_ARROW_ROUNDED,
                                 height=34,
                                 font_size=11.5,
-                                on_click=lambda _e, i=item: self._play(i),
+                                on_click=lambda i=item: self._play(i),
                             ),
                         ],
                         spacing=10,
@@ -1006,6 +1040,56 @@ class ListenDrillView:
             self.app.page.run_task(self._watch_job, paper_id)
         self.app.rerender()
 
+    def _clear_segments(self, paper: dict[str, Any]) -> None:
+        def run() -> None:
+            try:
+                removed = self.library.clear_segments(paper)
+            except OSError as exc:
+                self.app.notify(f"删除失败：{exc}", "error")
+                return
+            self._items = []
+            self._document = None
+            self._playing_id = None
+            self._playing_range = None
+            self._stale_reason = None
+            self.app.notify("切分已删除，可以重新分析或手动切分。" if removed else "这套试卷还没有切分缓存。", "success")
+            self.app.rerender()
+
+        if not self._items:
+            self.app.notify("这套试卷还没有切分缓存。", "info")
+            return
+        self.app.confirm(
+            "删除这套试卷的切分？",
+            "只删除 listening_segments.json，试卷和音频都保留，之后可以重新分析。",
+            confirm_label="删除切分",
+            danger=True,
+            on_confirm=run,
+        )
+
+    def _delete_paper(self, paper: dict[str, Any]) -> None:
+        meta = paper.get("paper", {})
+        paper_id = meta.get("id") or ""
+        title = meta.get("title") or "这套试卷"
+
+        def run() -> None:
+            self._release_audio()
+            self.library.delete_imported(paper_id)
+            self._paper_id = None
+            self._items = []
+            self._document = None
+            self._playing_id = None
+            self._stale_reason = None
+            self.app.notify("试卷已删除。", "success")
+            self.app.rerender()
+
+        self.app.confirm(
+            f"删除「{title}」？",
+            "会删除整套试卷目录（含听力音频和切分结果），不可撤销。",
+            confirm_label="删除试卷",
+            danger=True,
+            on_confirm=run,
+        )
+
     def _cancel_analysis(self, paper: dict[str, Any]) -> None:
         paper_id = paper.get("paper", {}).get("id") or ""
         self.app.listening.cancel(paper_id)
@@ -1191,7 +1275,7 @@ class ListenDrillView:
                     variant="secondary",
                     height=38,
                     font_size=12,
-                    on_click=lambda _e: self.app.page.pop_dialog(),
+                    on_click=lambda: self.app.page.pop_dialog(),
                 ),
                 action_button("保存", height=38, font_size=12, on_click=submit),
             ],

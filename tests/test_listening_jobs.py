@@ -56,6 +56,17 @@ class PaperSegmentsTests(unittest.TestCase):
         self.assertTrue(loaded["edited"])
         self.assertEqual([i["label"] for i in loaded["items"]], [i["label"] for i in items])
 
+    def test_clear_segments_removes_cache_only(self) -> None:
+        items = build_items(normalize_lines(_segments()))
+        doc = build_document("p1", "listening.mp3", "sha", 340.0, {"model": "small.en"}, items)
+        self.library.save_segments(self.paper, doc)
+        self.assertTrue(self.library.clear_segments(self.paper))
+        self.assertIsNone(self.library.load_segments(self.paper))
+        self.assertFalse(self.library.clear_segments(self.paper))
+        # the paper itself is untouched
+        self.assertIsNotNone(self.library.get("p1"))
+        self.assertIsNotNone(self.library.audio_path(self.library.get("p1")))
+
     def test_state_is_none_before_saving(self) -> None:
         self.assertIsNone(self.library.load_segments(self.paper))
 

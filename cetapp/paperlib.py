@@ -302,6 +302,14 @@ class PaperLibrary:
         os.replace(temporary, path)
         return path
 
+    def clear_segments(self, paper: dict[str, Any]) -> bool:
+        """Drop the cached split for one paper (audio and paper.json stay)."""
+        path = self.segments_path(paper)
+        if path is None or not path.is_file():
+            return False
+        path.unlink()
+        return True
+
     def papers_with_audio(self) -> list[dict[str, Any]]:
         return [paper for paper in self.papers if self.audio_path(paper) is not None]
 
