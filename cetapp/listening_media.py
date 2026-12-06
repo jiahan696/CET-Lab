@@ -75,8 +75,14 @@ def model_ready(name: str, data_dir: Path | None = None) -> bool:
         payload = json.loads(marker.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return False
-    expected = MODELS[name]["model_bin"]
-    return int(payload.get("model_bin", 0) or 0) == int(expected)
+    recorded = payload.get("files")
+    if not isinstance(recorded, dict):
+        return False
+    for filename in MODEL_FILES:
+        actual = (target / filename).stat().st_size
+        if int(recorded.get(filename, -1) or -1) != actual:
+            return False
+    return True
 
 
 def sha1_file(path: Path) -> str:
@@ -114,6 +120,10 @@ def _download(
             raise ModelError("cancelled")
         try:
             _download_once(url, part, on_progress, cancel, filename, expected_size)
+            if expected_size is not None and part.stat().st_size != expected_size:
+                raise ModelError(
+                    f"{filename} 下载不完整（{part.stat().st_size}/{expected_size} 字节）"
+                )
             part.replace(destination)
             return
         except ModelError:
@@ -193,8 +203,13 @@ def ensure_model(
                 continue
         url = f"{base}/{spec['repo']}/resolve/main/{filename}"
         _download(url, destination, on_progress, cancel, filename, expected)
+    sizes = {filename: (target / filename).stat().st_size for filename in MODEL_FILES}
+    if "model.bin" in sizes and sizes["model.bin"] != int(spec["model_bin"]):
+        raise ModelError(
+            f"模型文件大小不符：期望 {spec['model_bin']} 字节，实际 {sizes['model.bin']} 字节"
+        )
     (target / MARKER_FILE).write_text(
-        json.dumps({"name": name, "model_bin": int(spec["model_bin"])}, ensure_ascii=False),
+        json.dumps({"name": name, "files": sizes}, ensure_ascii=False),
         encoding="utf-8",
     )
     return target

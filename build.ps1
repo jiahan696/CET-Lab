@@ -1,4 +1,4 @@
-$ErrorActionPreference = "Stop"
+﻿$ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 
 Write-Host "[1/4] Compile check" -ForegroundColor Cyan
@@ -48,12 +48,9 @@ flet pack main.py `
     --hidden-import "cetapp.listening_media" `
     --hidden-import "cetapp.listening_jobs" `
     --hidden-import "cetapp.views.listen_drill" `
-    --collect-all ctranslate2 `
-    --collect-all faster_whisper `
-    --collect-all tokenizers `
-    --collect-binaries av `
     --distpath "dist" `
-    -y
+    -y `
+    '--' --collect-all ctranslate2 --collect-all faster_whisper --collect-all tokenizers --collect-binaries av
 
 if (-not (Test-Path "dist\CET-Glass-Lab.exe")) {
     throw "Packaging failed: dist\CET-Glass-Lab.exe not found"

@@ -29,6 +29,15 @@ class ModelPathTests(unittest.TestCase):
         with self.assertRaises(ModelError):
             model_dir("huge.en", Path("C:/data"))
 
+    def test_marker_without_sizes_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = model_dir("small.en", Path(tmp))
+            target.mkdir(parents=True)
+            for name in ("config.json", "model.bin", "tokenizer.json", "vocabulary.txt"):
+                (target / name).write_bytes(b"x")
+            (target / ".complete").write_text("{}", encoding="utf-8")
+            self.assertFalse(model_ready("small.en", data_dir=Path(tmp)))
+
     def test_default_model_is_small_en(self) -> None:
         self.assertEqual(DEFAULT_MODEL, "small.en")
         self.assertIn("small.en", MODELS)
@@ -42,14 +51,20 @@ class ModelPathTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             target = model_dir("base.en", Path(tmp))
             target.mkdir(parents=True)
+            sizes = {}
             for name in ("config.json", "model.bin", "tokenizer.json", "vocabulary.txt"):
-                (target / name).write_bytes(b"x")
+                (target / name).write_bytes(b"x" * 8)
+                sizes[name] = 8
             (target / ".complete").write_text(
-                json.dumps({"name": "base.en", "model_bin": MODELS["base.en"]["model_bin"]}),
-                encoding="utf-8",
+                json.dumps({"name": "base.en", "files": sizes}), encoding="utf-8"
             )
             self.assertTrue(model_ready("base.en", data_dir=Path(tmp)))
-            # 大小对不上（比如半截下载）就不算就绪
+            # 文件被截断（半截下载）就不算就绪
+            (target / "model.bin").write_bytes(b"x")
+            self.assertFalse(model_ready("base.en", data_dir=Path(tmp)))
+            (target / "model.bin").write_bytes(b"x" * 8)
+            self.assertTrue(model_ready("base.en", data_dir=Path(tmp)))
+            # 旧的标记格式不再被接受
             (target / ".complete").write_text(json.dumps({"model_bin": 1}), encoding="utf-8")
             self.assertFalse(model_ready("base.en", data_dir=Path(tmp)))
 

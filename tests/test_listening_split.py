@@ -4,6 +4,8 @@ import unittest
 
 from cetapp.listening_split import (
     GAP_SEC,
+    clamp_range,
+    segments_stale,
     MAX_ITEM_SEC,
     MIN_ITEM_SEC,
     SCHEMA,
@@ -194,6 +196,51 @@ class EditTests(unittest.TestCase):
         inverted = [dict(i) for i in self.items]
         inverted[0]["end"] = inverted[0]["start"] - 1.0
         self.assertTrue(validate(inverted))
+
+
+class ReviewRegressionTests(unittest.TestCase):
+    def test_forced_split_keeps_items_in_time_order(self) -> None:
+        # no cues and no gaps: the recursive max-length split must still emit
+        # items sorted by start, otherwise the list reads out of order.
+        rows = [(0.0, 12.0, "A continuous monologue without any pause at all.")]
+        clock = 12.0
+        while clock < 1400:
+            rows.append((clock, clock + 12.0, "Another sentence of the same long monologue."))
+            clock += 12.0
+        items = build_items(lines(*rows))
+        starts = [item["start"] for item in items]
+        self.assertEqual(starts, sorted(starts))
+        self.assertAlmostEqual(starts[0], 0.0, places=2)
+        self.assertGreater(len(items), 3)
+
+    def test_bare_kind_needs_to_be_the_whole_line(self) -> None:
+        self.assertIsNone(cue_of("Interview went well, actually."))
+        self.assertIsNone(cue_of("Story of my life."))
+        self.assertIsNone(cue_of("Lectures are boring."))
+        self.assertEqual(cue_of("Passage."), ("passage", "Passage"))
+        self.assertEqual(cue_of("Conversation One"), ("conversation", "Conversation 1"))
+
+    def test_trimming_end_past_questions_clears_the_block(self) -> None:
+        items = build_items(lines(*REAL_CET6))
+        trimmed = set_end(items, 0, 100.0)
+        self.assertIsNone(trimmed[0]["question_start"])
+        self.assertIsNone(trimmed[0]["question_end"])
+        self.assertEqual(validate(trimmed), [])
+        kept = set_end(items, 0, 200.0)
+        self.assertAlmostEqual(kept[0]["question_start"], 147.0, places=2)
+
+    def test_clamp_range_respects_duration(self) -> None:
+        self.assertEqual(clamp_range(10.0, 500.0, 300.0), (10.0, 300.0))
+        self.assertEqual(clamp_range(10.0, 12.0, None), (10.0, 12.0))
+        start, end = clamp_range(300.0, 300.5, 300.0)
+        self.assertLess(start, end)
+
+    def test_segments_stale_detects_audio_and_model_change(self) -> None:
+        doc = {"audio_sha1": "aaa", "engine": {"model": "small.en"}}
+        self.assertIsNone(segments_stale(doc, "aaa", "small.en"))
+        self.assertIn("音频", segments_stale(doc, "bbb", "small.en") or "")
+        self.assertIn("small.en", segments_stale(doc, "aaa", "base.en") or "")
+        self.assertIsNone(segments_stale(None, "aaa", "small.en"))
 
 
 class SerializationTests(unittest.TestCase):

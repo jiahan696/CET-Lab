@@ -120,9 +120,10 @@ def cue_of(text: str) -> tuple[str, str] | None:
         return None
     number = _number(match.group("num"))
     if number is None:
-        # Require either a number or a bare announcement line ("Passage.").
+        # A bare kind ("Passage.") counts only when nothing else follows;
+        # otherwise ordinary speech such as "Interview went well." would split.
         rest = cleaned[match.end() :].strip(" .,:;-")
-        if len(rest.split()) > 3:
+        if rest:
             return None
         number = 0
     kind = _canonical_kind(match.group("kind"))
@@ -354,6 +355,7 @@ def build_items(lines: list[dict[str, Any]]) -> list[dict[str, Any]]:
     items = _from_cues(lines) if cues else _from_gaps(lines)
     items = _enforce_min(items)
     items = _enforce_max(items)
+    items.sort(key=lambda entry: (entry["start"], entry["end"]))
     items = _label_counters(items)
     return reindex(items)
 
@@ -446,8 +448,13 @@ def set_end(items: list[dict[str, Any]], index: int, at: float) -> list[dict[str
     if upper <= lower:
         return result
     item["end"] = round(min(max(at, lower), upper), 3)
-    if item.get("question_start") is not None:
-        item["question_end"] = item["end"]
+    question_start = item.get("question_start")
+    if question_start is not None:
+        if item["end"] <= float(question_start):
+            item["question_start"] = None
+            item["question_end"] = None
+        else:
+            item["question_end"] = item["end"]
     item["lines"] = _slice_lines(item["lines"], item["start"], item["end"])
     item["source"] = "manual"
     return result
@@ -537,6 +544,20 @@ def items_from_document(document: dict[str, Any] | None) -> list[dict[str, Any]]
     return reindex(items)
 
 
+def segments_stale(document: dict[str, Any] | None, audio_sha1: str, model: str) -> str | None:
+    """Explain why cached items no longer match the audio/model, else None."""
+    if not isinstance(document, dict):
+        return None
+    cached_sha1 = str(document.get("audio_sha1") or "")
+    if cached_sha1 and audio_sha1 and cached_sha1 != audio_sha1:
+        return "音频文件已更换，需要重新分析"
+    engine = document.get("engine") or {}
+    cached_model = str(engine.get("model") or "")
+    if model and cached_model and cached_model != model:
+        return f"切分由 {cached_model} 生成，当前模型是 {model}"
+    return None
+
+
 # ---------------------------------------------------------------------- playback
 
 
@@ -547,6 +568,20 @@ def playback_range(item: dict[str, Any], include_questions: bool) -> tuple[float
     if include_questions or question_start is None:
         return start, end
     return start, min(float(question_start), end)
+
+
+def clamp_range(start: float, end: float, duration: float | None) -> tuple[float, float]:
+    """Clamp a playback range into the real audio length."""
+    begin = max(0.0, float(start))
+    finish = float(end)
+    if duration and duration > 0:
+        limit = float(duration)
+        if begin >= limit:
+            begin = max(0.0, limit - 0.5)
+        finish = min(finish, limit)
+    if finish <= begin:
+        finish = begin + 0.5
+    return begin, finish
 
 
 def playback_action(position: float, start: float, end: float, loop: bool) -> str:

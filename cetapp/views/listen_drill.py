@@ -9,6 +9,7 @@ from ``paper_exam.py`` and the exam never reads the segment cache.
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import flet as ft
@@ -18,12 +19,14 @@ from ..listening_jobs import STATE_CANCELLED, STATE_DONE, STATE_ERROR, STATE_RUN
 from ..listening_media import MODELS, model_ready
 from ..listening_split import (
     build_document,
+    clamp_range,
     delete_item,
     items_from_document,
     merge_with_next,
     playback_action,
     playback_range,
     rename_item,
+    segments_stale,
     set_end,
     set_start,
     split_item_at,
@@ -107,6 +110,8 @@ class ListenDrillView:
         self._progress_text = None
         self._watching = False
         self._loaded_id: str | None = None
+        self._stale_reason: str | None = None
+        self._sha_cache: dict[str, tuple[float, str]] = {}
         self._last_width: float | None = None
 
     # ------------------------------------------------------------------ helpers
@@ -130,11 +135,42 @@ class ListenDrillView:
             self._items = []
             self._document = None
             self._loaded_id = None
+            self._stale_reason = None
             return
-        document = self.library.load_segments(paper)
+        try:
+            document = self.library.load_segments(paper)
+        except (OSError, ValueError, TypeError):
+            document = None
         self._document = document
-        self._items = items_from_document(document)
+        try:
+            self._items = items_from_document(document)
+        except (TypeError, ValueError):
+            self._items = []
         self._loaded_id = paper.get("paper", {}).get("id")
+        self._stale_reason = None
+        audio = self.library.audio_path(paper)
+        if document and self._items and audio is not None:
+            self._stale_reason = segments_stale(
+                document, self._audio_sha1(audio), self.app.store.asr_model()
+            )
+
+    def _audio_sha1(self, path) -> str:
+        from ..listening_media import sha1_file
+
+        key = str(path)
+        try:
+            mtime = Path(path).stat().st_mtime
+        except OSError:
+            return ""
+        cached = self._sha_cache.get(key)
+        if cached and abs(cached[0] - mtime) < 0.001:
+            return cached[1]
+        try:
+            digest = sha1_file(Path(path))
+        except OSError:
+            return ""
+        self._sha_cache[key] = (mtime, digest)
+        return digest
 
     def _paper_title(self, paper: dict[str, Any]) -> str:
         meta = paper.get("paper", {})
@@ -241,6 +277,11 @@ class ListenDrillView:
         assert paper is not None
         if self._loaded_id != paper.get("paper", {}).get("id"):
             self._load_items(paper)
+        paper_id = paper.get("paper", {}).get("id") or ""
+        job = self.app.listening.job(paper_id)
+        if job is not None and job.state == STATE_RUNNING and not self._watching:
+            self._watching = True
+            self.app.page.run_task(self._watch_job, paper_id)
         return self._stack([header, self._toolbar(papers, paper), self._body(paper)])
 
     def _card(self, content: ft.Control, *, padding: int = 16) -> ft.Control:
@@ -381,10 +422,25 @@ class ListenDrillView:
             return self._progress_card(job)
         if not self._items:
             return self._empty_analysis(paper, job)
-        return ft.Column(
-            [self._player(paper), *[self._item_card(paper, item) for item in self._items]],
-            spacing=12,
-        )
+        blocks: list[ft.Control] = []
+        if self._stale_reason:
+            blocks.append(
+                ft.Row(
+                    [
+                        pill(
+                            self._stale_reason + "（建议重新分析）",
+                            icon=ft.Icons.WARNING_AMBER_ROUNDED,
+                            bg=SAND,
+                            fg=WARNING,
+                        )
+                    ],
+                    spacing=8,
+                    wrap=True,
+                )
+            )
+        blocks.append(self._player(paper))
+        blocks.extend(self._item_card(paper, item) for item in self._items)
+        return ft.Column(blocks, spacing=12)
 
     def _progress_card(self, job) -> ft.Control:
         self._progress_bar = progress_track(job.progress.get("percent", 0) / 100.0, height=8, color=TEAL)
@@ -777,6 +833,7 @@ class ListenDrillView:
             self.app.notify("这套试卷没有音频文件。", "warning")
             return
         start, end = playback_range(item, self._include_questions)
+        start, end = clamp_range(start, end, self._duration or None)
         if from_position is not None:
             start = min(max(from_position, float(item["start"])), end - 0.5)
         self._playing_id = item.get("id")
@@ -871,6 +928,15 @@ class ListenDrillView:
         state = getattr(event, "state", None)
         if state == AudioState.PLAYING:
             self._set_status("播放中 · 循环" if self._loop else "播放中", TEAL)
+        elif state == AudioState.COMPLETED and self._playing_range is not None:
+            start, _end = self._playing_range
+            if self._loop:
+                self.app.page.run_task(self._restart_async, start)
+            else:
+                self._playing_range = None
+                item = self._item_by_id(self._playing_id)
+                name = item["label"] if item else "本条"
+                self._set_status(f"「{name}」播放完毕", SUCCESS)
 
     def _render_progress(self, position: float, start: float, end: float) -> None:
         span = max(0.001, end - start)
@@ -962,7 +1028,7 @@ class ListenDrillView:
             if job.state == STATE_DONE and job.document is not None:
                 paper = self.library.get(paper_id)
                 if paper is not None:
-                    self.library.save_segments(paper, job.document)
+                    self.library.save_segments(paper, job.document, edited=False)
                     self._load_items(paper)
                     self.app.notify(f"切分完成，共 {len(self._items)} 段。", "success")
             elif job.state == STATE_CANCELLED:

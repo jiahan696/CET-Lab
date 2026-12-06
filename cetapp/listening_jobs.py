@@ -150,7 +150,12 @@ class ListeningService:
             name=f"listening-{paper_id}",
         )
         job._thread = thread
-        thread.start()
+        try:
+            thread.start()
+        except Exception as exc:  # pragma: no cover - OS level failure
+            job.state = STATE_ERROR
+            job.error = f"无法启动分析线程：{exc}"
+            self._jobs.pop(paper_id, None)
         return job
 
     def cancel(self, paper_id: str) -> None:

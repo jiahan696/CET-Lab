@@ -285,14 +285,17 @@ class PaperLibrary:
             return None
         return document if document.get("schema") == LISTENING_SCHEMA else None
 
-    def save_segments(self, paper: dict[str, Any], document: dict[str, Any]) -> Path:
+    def save_segments(
+        self, paper: dict[str, Any], document: dict[str, Any], *, edited: bool = True
+    ) -> Path:
         path = self.segments_path(paper)
         if path is None:
             raise ValueError("内置试卷不支持保存精听切分")
         payload = dict(document)
         payload["schema"] = LISTENING_SCHEMA
         payload["edited_at"] = now_iso()
-        payload["edited"] = True
+        payload["edited"] = bool(edited)
+        payload["created_at"] = payload.get("created_at") or now_iso()
         path.parent.mkdir(parents=True, exist_ok=True)
         temporary = path.with_suffix(".json.tmp")
         temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
