@@ -16,7 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from cetapp.listening_media import analyze_audio, ensure_model  # noqa: E402
+from cetapp.listening_media import analyze_audio, ensure_model, sha1_file  # noqa: E402
 from cetapp.listening_split import build_document, build_items, normalize_lines  # noqa: E402
 from cetapp.paperlib import PaperLibrary  # noqa: E402
 from cetapp.store import default_data_dir  # noqa: E402
@@ -72,7 +72,7 @@ def main() -> int:
         document = build_document(
             paper_id=args.paper_id,
             audio=args.audio.name,
-            audio_sha1="manual-check",
+            audio_sha1=sha1_file(args.audio),
             duration_sec=result["duration_sec"],
             engine=result["engine"],
             items=items,
