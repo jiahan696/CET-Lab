@@ -328,6 +328,22 @@ class Store:
             "recent": history[:3],
         }
 
+    def asr_model(self) -> str:
+        """Which local speech model the listening drill should use."""
+        from .listening_media import DEFAULT_MODEL, MODELS
+
+        asr = self.data.get("asr")
+        name = asr.get("model") if isinstance(asr, dict) else None
+        return name if isinstance(name, str) and name in MODELS else DEFAULT_MODEL
+
+    def set_asr_model(self, name: str) -> bool:
+        from .listening_media import MODELS
+
+        if name not in MODELS:
+            return False
+        self.data["asr"] = {"model": name}
+        return self.save()
+
     def export_backup(self, destination: Path | str) -> Path:
         destination = Path(destination)
         self.save()

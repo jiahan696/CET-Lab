@@ -12,9 +12,11 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from .listening_split import SCHEMA as LISTENING_SCHEMA
 from .utils import fmt_score, now_iso, uid
 
 PAPER_SCHEMA = "cet-glass-paper/v1"
+SEGMENTS_FILENAME = "listening_segments.json"
 SECTION_MAX = {
     "writing": 106.5,
     "listening": 248.5,
@@ -262,6 +264,44 @@ class PaperLibrary:
                 return candidate
         return None
 
+    def paper_dir(self, paper: dict[str, Any]) -> Path | None:
+        """Writable directory of an imported paper (built-in papers have none)."""
+        if paper.get("_builtin"):
+            return None
+        path = paper.get("_path")
+        return Path(path).parent if path else None
+
+    def segments_path(self, paper: dict[str, Any]) -> Path | None:
+        base = self.paper_dir(paper)
+        return base / SEGMENTS_FILENAME if base is not None else None
+
+    def load_segments(self, paper: dict[str, Any]) -> dict[str, Any] | None:
+        path = self.segments_path(paper)
+        if path is None or not path.is_file():
+            return None
+        try:
+            document = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return None
+        return document if document.get("schema") == LISTENING_SCHEMA else None
+
+    def save_segments(self, paper: dict[str, Any], document: dict[str, Any]) -> Path:
+        path = self.segments_path(paper)
+        if path is None:
+            raise ValueError("内置试卷不支持保存精听切分")
+        payload = dict(document)
+        payload["schema"] = LISTENING_SCHEMA
+        payload["edited_at"] = now_iso()
+        payload["edited"] = True
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_suffix(".json.tmp")
+        temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(temporary, path)
+        return path
+
+    def papers_with_audio(self) -> list[dict[str, Any]]:
+        return [paper for paper in self.papers if self.audio_path(paper) is not None]
+
     def save_imported(
         self,
         paper: dict[str, Any],
@@ -284,7 +324,7 @@ class PaperLibrary:
         target = target_dir / "paper.json"
         target.write_text(json.dumps(paper, ensure_ascii=False, indent=2), encoding="utf-8")
         self.reload()
-        return paper
+        return self.get(paper_id) or paper
 
     def delete_imported(self, paper_id: str) -> None:
         for paper in list(self.papers):
