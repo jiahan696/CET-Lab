@@ -1,4 +1,4 @@
-﻿$ErrorActionPreference = "Stop"
+$ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 
 Write-Host "[1/4] Compile check" -ForegroundColor Cyan
@@ -39,6 +39,19 @@ flet pack main.py `
     --hidden-import "cetapp.views.history" `
     --hidden-import "cetapp.views.result" `
     --hidden-import "cetapp.views.qcomponents" `
+    --hidden-import "ctranslate2" `
+    --hidden-import "faster_whisper" `
+    --hidden-import "tokenizers" `
+    --hidden-import "av" `
+    --hidden-import "numpy" `
+    --hidden-import "cetapp.listening_split" `
+    --hidden-import "cetapp.listening_media" `
+    --hidden-import "cetapp.listening_jobs" `
+    --hidden-import "cetapp.views.listen_drill" `
+    --collect-all ctranslate2 `
+    --collect-all faster_whisper `
+    --collect-all tokenizers `
+    --collect-binaries av `
     --distpath "dist" `
     -y
 

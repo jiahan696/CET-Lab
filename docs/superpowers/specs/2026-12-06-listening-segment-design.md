@@ -9,6 +9,8 @@
 
 本次要加的能力：**把一段听力音频切成若干条目（Conversation 1 / Passage 1 …），每条可以单独循环精听**，切错了能手动修。
 
+定位上它是一个**独立小工具**，和错题本、单词本同级：顶部导航一个入口，自己选试卷、自己切、自己听。**不进仿真模考流程**，不参与计时/交卷/评分。
+
 用户明确放弃「男声/女声区分」和「轮次级拆分」，只做**条目级**。
 
 ## 目标
@@ -26,6 +28,7 @@
 - 不做音频文件本身的剪切/转码；「精听某条」是**播放区间**，不是生成新音频文件。
 - 不做实时流式转写、不做云端 ASR。
 - 不改模考流程的「听力不可暂停」规则；精听是独立学习模式。
+- **不在模考页加任何入口或按钮**，不在 `paper_exam.py` 里调用精听逻辑；两套代码只通过磁盘上的 `listening_segments.json` 发生关系（而且模考页根本不读它）。
 - 不自动把条目和题目号对齐（Section A 的 8 道题归到哪个对话）——留到以后。
 
 ## 反目标（技术上能做出但会算失败）
@@ -79,8 +82,10 @@ ffmpeg 解码 + 能量/webrtcvad 找长停顿。极轻，但对话内部的长�
       "id": "itm-1",
       "label": "Conversation 1",
       "kind": "conversation",
-      "start": 12.4,
-      "end": 214.9,
+      "start": 35.1,
+      "end": 223.0,
+      "question_start": 147.0,
+      "question_end": 223.0,
       "source": "auto",
       "lines": [
         {"start": 12.4, "end": 15.1, "text": "Conversation One", "role": "narration"},
@@ -100,18 +105,33 @@ ffmpeg 解码 + 能量/webrtcvad 找长停顿。极轻，但对话内部的长�
 
 输入 whisper segments（`start` / `end` / `text` 列表），输出 items。
 
-1. 规范化：去首尾空白与 `>>` 标记，丢掉纯标点句子。
-2. **cue 识别**：句子开头命中以下模式，且距上一条目起点 ≥ `MIN_ITEM_SEC`(20s) → 开新条目。
-   - `^(section [a-c]\b|part (one|two|three|i{1,3}|iv)\b)`
-   - `^(conversation|dialogue|passage|lecture|talk|report|news report|recording|interview)\b`
-   - `^questions? \d+\s*(to|through|and)\s*\d+`
-   - `^(now you will hear|directions)\b`
-3. **静音兜底**：一个 cue 都没识别到时，用间隙切：相邻句子间隔 ≥ `GAP_SEC`(2.0s) 且当前条目已 ≥ `MIN_ITEM_SEC` → 切。
-4. **长度约束**：超过 `MAX_ITEM_SEC`(420s) 的条目，在内部最大间隙处强制再切；短于 `MIN_ITEM_SEC` 的条目并入相邻条目。
-5. **命名**：`kind` 由 cue 词推断；同类按出现顺序编号成 `Conversation 1` / `Passage 2` / `Lecture 3`；无 cue 时叫 `第 N 段`，`kind = unknown`。
-6. **幂等**：同一输入必然同一输出（列表顺序、编号稳定），便于测试与缓存比对。
+**2026-12-06 用真实真题（CET6 2024-06 第一套，1620 秒）实测后的定稿：**
 
-第一步不做「跳过旁白」：旁白保留在 items 里，但标记 `role`，UI 显示徽章；跳过开关留到以后。
+- 真实音频的旁白是 `Conversation 1`、`Conversation 2`、`Passage 1`、`Passage 2`、`Recording 1`、`Recording 2`、`Recording 3`，每段正文后跟 `Questions 1-4 are based on the conversation you have just heard.` + 逐题朗读。
+- 每个条目的自然区间是 **「旁白句起点 → 下一段旁白起点」**，包含它后面的题目朗读。
+- 专听时用户想听的是**正文**，不想每次循环都听 4 道题 → 条目内再切出 `question_start`（`Questions X-Y are based on…` 那句的起点）和 `question_end`（= 条目 `end`）。**默认只播正文**，可切换「含题目」。
+- 开场的 `Section A, Directions…` 大段说明、以及中间的 Section B/C 说明**不单独成条目**（但第一个条目的 `start` 从 `Conversation 1` 旁白起）。
+- 收尾的 `That's the end of listening comprehension.` 不单独成条目。
+
+算法：
+
+1. 规范化：去首尾空白与 `>>` 标记，丢掉纯标点句子。
+2. 找出所有 **cue 行**：句子开头命中下列模式（大小写无关）→ 记为候选项起点。
+   - `^(section [a-c]\b|part (one|two|three|i{1,3}|iv)\b)` —— 说明段，只作为「上一段结束」的信号，不建条目
+   - `^(conversation|dialogue|passage|lecture|talk|recording|report|news report|interview|story)\s*\d*\b` —— 建条目
+   - `^questions? \d+\s*(-|to|through|and)\s*\d+` —— 题目段起点（写进上一个条目的 `question_start`）
+3. 相邻两个「建条目」cue 之间就是一个条目。若第一个条目之前有音频（说明段）→ 丢弃（不进 items）。
+4. **静音兜底**：一个建条目 cue 都没识别到时，用间隙切：相邻句子间隔 ≥ `GAP_SEC`(2.0s) 且当前条目已 ≥ `MIN_ITEM_SEC`(20s) → 切。
+5. **长度约束**：超过 `MAX_ITEM_SEC`(420s) 的条目在内部最大间隙处强制再切；短于 `MIN_ITEM_SEC` 的条目并入相邻条目。
+6. **命名**：`kind` 由 cue 词推断（conversation / passage / recording / lecture / …）；`label` 用 cue 的原始文字规范化成标题（`Conversation 1`、`Passage 2`、`Recording 3`）；无 cue 时 `第 N 段` / `kind=unknown`。
+7. **幂等**：同一输入必然同一输出（顺序、编号稳定），便于测试与缓存比对。
+
+`question_start` 找不到时（音频没读出题目说明）就留 `null`，此时「正文」= 整个条目。
+
+## 实测基线（写进验收）
+
+- 机器：本机（Windows 11，CPU，`int8`）。CET6 一套 1620 秒听力：`base.en` 转写 **30.7 秒**（约 53× 实时），解码 1.8 秒。据此 `small.en` 预计 1.5–2.5 分钟，远好于 8 分钟预算 → **默认用 `small.en`**。
+- `base.en` 的文本质量对切分足够（cue 全部正确识别），但正文有少量错词；`small.en` 更好。
 
 ## 模型管理
 
@@ -126,7 +146,7 @@ ffmpeg 解码 + 能量/webrtcvad 找长停顿。极轻，但对话内部的长�
 1. **顶部**：试卷下拉（只列有音频的导入试卷）+ 状态 pill（`已切 8 段` / `未分析`）+ 主按钮（`开始分析` / `重新分析` / `手动切分`）。
 2. **分析中**：进度条 + `已转写 03:21 / 26:18` + 取消按钮；模型未下载时先展示「需下载 small.en（约 484MB）」确认框。
 3. **条目列表**：卡片 = 序号 + `label` + `kind` 徽章 + `00:12–03:34`（`fmt_clock`）+ 时长 + `▶ 精听`；展开显示文本行，点某行跳到该句起点。
-4. **播放条**：当前条目名、`播放位置/条目时长` 进度、循环开关、`0.75 / 1.0 / 1.25` 倍速、上一条 / 下一条。
+4. **播放条**：当前条目名、`播放位置/区间时长` 进度、循环开关、`0.75 / 1.0 / 1.25` 倍速、上一条 / 下一条、**「含题目」开关**（关：播 `start → question_start`；开：播到 `end`）。
 5. **编辑**：`设为起点` / `设为终点` / `合并下一段` / `在此拆分` / `重命名` / `删除`；任何改动立即写回 JSON（`edited: true`）。
 6. **空态**：没有导入试卷 → 引导去「导入试卷」；有试卷但无音频 → 说明该卷没音频。
 
@@ -173,4 +193,4 @@ ffmpeg 解码 + 能量/webrtcvad 找长停顿。极轻，但对话内部的长�
 - cue 正则的词表可以按实际音频补充（`announcement`、`advertisement`、`story` 等）。
 - UI 间距、配色、图标按现有 `theme.py` 风格自由发挥。
 - 「跳过旁白/题目朗读」先只做徽章显示，不做跳过按钮。
-- 是否在模考听力页加一个「去精听」快捷入口，实现时看页面空间决定。
+- 工具页的入口位置：与「错题」「单词」并排的顶部导航项（窄屏自动收图标，沿用 `nav_item` 的 `compact` 逻辑）。

@@ -54,6 +54,14 @@
 - 错题本支持重做、单条移除、一键清空；重做正确后可移出。
 - 历史成绩保存每次模考，最近 10 次趋势图，记录写作/听力/阅读/翻译单项分与 AI 反馈。
 
+### 8. 精听（听力切割）· 独立小工具
+- 「精听」页把一套试卷的整段听力自动切成 `Conversation 1` / `Passage 1` / `Recording 1` … 条目，一个对话单独循环听。
+- 自动切分靠本地语音识别（`faster-whisper` + `ctranslate2`，CPU 推理，无需联网），识别旁白里的 `Conversation One`、`Questions 1-4 are based on…` 与长停顿来定边界。
+- 每条自动切出「正文」与「题目朗读」两段区间：默认只循环正文，可一键切到「含题目」。
+- 切错可手动修：设为起点 / 设为终点 / 拆分 / 合并下一条 / 改名 / 删除；结果存在试卷目录的 `listening_segments.json`，下次直接读。
+- 没有模型、没网或不想用自动切分时，可以「手动切分」，自己边听边打点。
+- **与仿真模考完全独立**：模考流程不读也不写这些数据，精听只是像错题本一样的独立工具。
+
 ## 技术结构
 
 ```
@@ -65,6 +73,10 @@ cetapp/
   ai_agent.py               OpenAI-compatible AI 网关（翻译/评分/视觉）
   scoring.py                计时、会话、内置 45 题库评分
   exam_service.py           交卷用例（历史 + 错题 + 清空会话，单次落盘）
+  listening_split.py        精听：旁白/停顿切分、条目编辑、播放区间（纯函数）
+  listening_media.py        精听：模型下载、PyAV 解码、faster-whisper 转写
+  listening_jobs.py         精听：后台分析任务（进度/取消/跨页面保活）
+  views/listen_drill.py     精听工作台（切分 + 循环播放 + 手动修边界）
   store.py                  用户数据/错题/单词本/历史 JSON 原子读写
   questions.py              内置题库加载与校验
   question_data.py          随包兜底题库
@@ -145,6 +157,8 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
 产物：`dist\CET-Glass-Lab.exe`。脚本会先编译检查、跑单元测试，再通过 `flet pack` / PyInstaller 打包单文件 exe。
+
+> **精听不打包识别模型。** exe 里只有推理运行时（约 +90 MB）；第一次点「开始分析」时按需下载 `small.en`（约 484 MB，走 `hf-mirror.com`，可用环境变量 `CET_ASR_ENDPOINT` 换镜像）到 `%APPDATA%\CETGlassLab\models\`，之后可完全离线使用。只想练手也可以直接「手动切分」，不下载任何模型。
 
 打包产物不建议提交到 Git；请在 GitHub Releases 中发布。
 

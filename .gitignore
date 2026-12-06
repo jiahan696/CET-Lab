@@ -20,6 +20,9 @@ dist/
 *.7z
 *.tar.gz
 
+# Local agent scratch (ledger / review packages)
+.superpowers/
+
 # Secrets and local AI configuration
 .env
 .env.*

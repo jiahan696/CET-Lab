@@ -43,6 +43,7 @@ from .theme import (
     nav_item,
     pill,
 )
+from .listening_jobs import ListeningService
 from .utils import fmt_score, full_date, percent
 
 
@@ -53,6 +54,7 @@ class CETApp:
         self.question_by_id = {q["id"]: q for q in self.questions}
         self.store = Store()
         self.library = PaperLibrary(self.store.path.parent)
+        self.listening = ListeningService(self.store.path.parent)
         self.ai = AIAgentClient(self.store.path.parent / "ai_config.json")
         self.route = "home"
         self._selection_seq = 0
@@ -64,7 +66,7 @@ class CETApp:
         self._configure_page()
         self.root = ft.Stack(expand=True, controls=[])
         self.page.add(self.root)
-        self.navigate("home")
+        self.navigate(os.getenv("CET_START_ROUTE") or "home")
         self.page.run_task(self._style_window)
         self._handle_expired_session()
         self.page.run_task(self._watchdog_loop)
@@ -218,6 +220,10 @@ class CETApp:
                 from .views.wordbook import WordbookView
 
                 view = WordbookView(self)
+            elif route == "drill":
+                from .views.listen_drill import ListenDrillView
+
+                view = ListenDrillView(self)
             elif route == "import":
                 from .views.import_paper import ImportPaperView
 
@@ -266,6 +272,7 @@ class CETApp:
                 scroll=ft.ScrollMode.AUTO,
                 expand=True,
                 spacing=0,
+                horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
             )
             self.topbar_host = ft.Container(content=self._topbar())
             shell = ft.SafeArea(
@@ -374,6 +381,7 @@ class CETApp:
                 nav_item("刷题", ft.Icons.EDIT_NOTE_ROUNDED, active == "practice", lambda: self.navigate("practice"), compact=compact),
                 nav_item("单词", ft.Icons.MENU_BOOK_ROUNDED, active == "wordbook", lambda: self.navigate("wordbook"), compact=compact),
                 nav_item("错题", ft.Icons.BOOKMARK_ROUNDED, active == "wrongbook", lambda: self.navigate("wrongbook"), compact=compact),
+                nav_item("精听", ft.Icons.HEADPHONES_ROUNDED, active == "drill", lambda: self.navigate("drill"), compact=compact),
                 nav_item("成绩", ft.Icons.INSIGHTS_ROUNDED, active == "history", lambda: self.navigate("history"), compact=compact),
                 nav_item("AI", ft.Icons.AUTO_AWESOME_ROUNDED, False, self.show_ai_settings, compact=compact),
             ],

@@ -24,6 +24,9 @@ dependencies = [
     "flet-audio==1.0.5",
     "pypdf==6.21.4",
     "pillow>=11.0",
+    "faster-whisper==1.2.1",
+    "ctranslate2==4.9.2",
+    "av==19.0.2",
 ]
 
 [tool.setuptools.packages.find]
