@@ -1,7 +1,12 @@
-﻿flet==1.0.5
+flet==1.1.4
 flet-desktop==1.0.5
 flet-cli==1.0.5
 flet-audio==1.0.5
 pypdf==6.21.4
 pillow>=11.0
 pyinstaller==6.22.3
+
+# 精听（听力切割）：本地语音识别，模型不随包分发
+faster-whisper==1.2.1
+ctranslate2==4.9.2
+av==19.0.2

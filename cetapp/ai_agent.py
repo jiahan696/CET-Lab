@@ -16,6 +16,7 @@ import json
 import os
 import re
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -23,13 +24,78 @@ from typing import Any
 
 from .store import default_data_dir
 
+# 常见 OpenAI 兼容服务商 → 预设模型列表（按域名匹配，v1.4.1）。
+# URL 未命中时 UI 回退为手动输入，或点「在线获取模型列表」拉取 `/v1/models`。
+AI_PRESET_PROVIDERS: dict[str, list[str]] = {
+    "api-maas.teleai.com.cn": [  # 中国电信星辰 MaaS
+        "Xing4.1-Preview",
+        "TeleChat3-438B-A24B",
+        "Xing4.0-29B-A4B",
+    ],
+    "api.deepseek.com": ["deepseek-chat", "deepseek-reasoner"],
+    "api.openai.com": ["gpt-4.1", "gpt-4o", "gpt-4.1-mini", "gpt-4o-mini"],
+    "open.bigmodel.cn": ["glm-4.6", "glm-4.5", "glm-4-flash"],
+    "api.moonshot.cn": ["kimi-k2-turbo-preview", "moonshot-v1-8k", "moonshot-v1-32k"],
+    "dashscope.aliyuncs.com": ["qwen-plus", "qwen-max", "qwen-turbo"],
+    "api.siliconflow.cn": ["deepseek-ai/DeepSeek-V3", "Qwen/Qwen2.5-72B-Instruct"],
+    "api.siliconflow.com": ["deepseek-ai/DeepSeek-V3", "Qwen/Qwen2.5-72B-Instruct"],
+}
+
+# 下拉展示用的服务商标注（域名 → 短名）
+_PROVIDER_LABELS: dict[str, str] = {
+    "api-maas.teleai.com.cn": "星辰",
+    "api.deepseek.com": "DeepSeek",
+    "api.openai.com": "OpenAI",
+    "open.bigmodel.cn": "智谱",
+    "api.moonshot.cn": "Kimi",
+    "dashscope.aliyuncs.com": "通义",
+    "api.siliconflow.cn": "硅基流动",
+    "api.siliconflow.com": "硅基流动",
+}
+
+
+def provider_preset_models(base_url: str) -> list[str] | None:
+    """按域名返回服务商预设模型列表；未命中返回 ``None``（UI 回退手动输入）。
+
+    容错：无协议头、带尾斜杠、带端口都能匹配（``api.deepseek.com/v1`` 与
+    ``https://api.deepseek.com/v1/`` 皆可）。返回内部常量的拷贝，调用方可安全修改。
+    """
+    raw = (base_url or "").strip()
+    if not raw:
+        return None
+    if "://" not in raw:
+        raw = "https://" + raw
+    host = (urllib.parse.urlparse(raw).netloc or "").lower()
+    host = host.split("@")[-1].split(":")[0]
+    if not host:
+        return None
+    preset = AI_PRESET_PROVIDERS.get(host)
+    return list(preset) if preset else None
+
+
+def all_preset_models() -> list[tuple[str, str]]:
+    """全部预设模型合集（跨服务商），返回 ``(模型名, 服务商标注)`` 列表。
+
+    v1.4.1：AI 设置不再按 URL 决定是否给下拉，而是直接展示全量预设供选择；
+    未命中预设的用户通过「手动输入…」或「在线获取模型列表」补充。
+    """
+    merged: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for host, models in AI_PRESET_PROVIDERS.items():
+        label = _PROVIDER_LABELS.get(host, host)
+        for model in models:
+            if model not in seen:
+                merged.append((model, label))
+                seen.add(model)
+    return merged
+
 
 @dataclass(slots=True)
 class AIAgentConfig:
     enabled: bool = False
     base_url: str = "https://api.deepseek.com/v1"
     api_key: str = ""
-    model: str = "deepseek-flash"
+    model: str = "deepseek-chat"
     timeout: int = 120
     temperature: float = 0.2
 
@@ -86,7 +152,7 @@ class AIAgentClient:
         if not self.config_path.exists():
             return AIAgentConfig()
         try:
-            raw = json.loads(self.config_path.read_text(encoding="utf-8"))
+            raw = json.loads(self.config_path.read_text(encoding="utf-8-sig"))
         except (OSError, json.JSONDecodeError):
             return AIAgentConfig()
         cfg = AIAgentConfig()
@@ -97,7 +163,7 @@ class AIAgentClient:
         cfg.base_url = str(
             cfg.base_url or os.getenv("CET_AI_BASE_URL", "https://api.deepseek.com/v1")
         )
-        cfg.model = str(cfg.model or os.getenv("CET_AI_MODEL", "deepseek-flash"))
+        cfg.model = str(cfg.model or os.getenv("CET_AI_MODEL", "deepseek-chat"))
         return cfg
 
     def save_config(self, cfg: AIAgentConfig) -> Path:
@@ -116,6 +182,42 @@ class AIAgentClient:
     @property
     def available(self) -> bool:
         return self.load_config().configured
+
+    async def list_models(self, base_url: str = "", api_key: str = "") -> list[str]:
+        """GET ``{base_url}/models``（OpenAI 兼容），返回模型 id 列表。
+
+        供 AI 设置「在线获取模型列表」使用：预设未命中服务商、或预设不含
+        目标模型时按需拉取，保证模型名永远以接口返回为准。
+        """
+        cfg = self.load_config()
+        base = (base_url or cfg.base_url).strip().rstrip("/")
+        key = (api_key or cfg.api_key).strip()
+        if not base:
+            raise AIAgentError("请先填写 Base URL")
+        url = base[: -len("/models")] if base.endswith("/models") else f"{base}/models"
+
+        def _get() -> list[str]:
+            headers = {"Authorization": f"Bearer {key}"} if key else {}
+            request = urllib.request.Request(url, headers=headers, method="GET")
+            try:
+                with urllib.request.urlopen(request, timeout=25) as response:
+                    body = response.read().decode("utf-8")
+            except urllib.error.HTTPError as exc:
+                detail = exc.read().decode("utf-8", errors="replace")[:300]
+                raise AIAgentError(f"HTTP {exc.code}: {detail}") from exc
+            except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                raise AIAgentError(f"无法连接: {exc}") from exc
+            try:
+                data = json.loads(body)
+            except json.JSONDecodeError as exc:
+                raise AIAgentError("接口返回的不是 JSON（请确认是 OpenAI 兼容地址）") from exc
+            items = data.get("data") if isinstance(data, dict) else None
+            if not isinstance(items, list):
+                items = []
+            names = [str(i.get("id")) for i in items if isinstance(i, dict) and i.get("id")]
+            return sorted(dict.fromkeys(names))
+
+        return await asyncio.to_thread(_get)
 
     async def chat(
         self,
@@ -350,3 +452,41 @@ class AIAgentClient:
             ],
             max_tokens=3000,
         )
+
+    async def word_details(
+        self,
+        term: str,
+        *,
+        translation: str = "",
+        pos: str = "",
+        level: str = "",
+    ) -> dict[str, Any]:
+        """单词增强：AI 生成例句（中英对照）与派生词族。供查词页使用。"""
+        prompt = (
+            "请为下面的四六级单词生成记忆辅助内容。"
+            "例句要贴近四六级真题语境，英文例句 + 中文翻译各一句；"
+            "派生词给 2-5 个（含词性变化/常见合成词，附中文释义）。\n"
+            f"单词：{term}\n词性：{pos or '未知'}\n级别：{level or 'CET-4/6'}\n既有释义：{translation}\n\n"
+            "只返回 JSON：{\"example_en\": \"...\", \"example_cn\": \"...\","
+            "\"derivatives\": [{\"word\": \"...\", \"pos\": \"...\", \"meaning\": \"...\"}]}。"
+        )
+        data = await self.chat_json(
+            [
+                {"role": "system", "content": "你是四六级词汇辅导老师，只输出合法 JSON，不编造不常见释义。"},
+                {"role": "user", "content": prompt},
+            ],
+            max_tokens=2000,
+        )
+        return {
+            "example_en": str(data.get("example_en", "") or ""),
+            "example_cn": str(data.get("example_cn", "") or ""),
+            "derivatives": [
+                {
+                    "word": str(d.get("word", "") or ""),
+                    "pos": str(d.get("pos", "") or ""),
+                    "meaning": str(d.get("meaning", "") or ""),
+                }
+                for d in (data.get("derivatives") or [])
+                if isinstance(d, dict) and d.get("word")
+            ][:6],
+        }

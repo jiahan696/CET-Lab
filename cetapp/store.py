@@ -46,6 +46,37 @@ def default_payload() -> dict[str, Any]:
             },
         },
         "active_exam": None,
+        "settings": default_settings(),
+    }
+
+
+def default_settings() -> dict[str, Any]:
+    """界面与功能设置（v1.3.1 复刻 Desk-tool 主题体系）。键缺省时 theme.apply 会兜底。"""
+    return {
+        "appearance": "light",
+        "render_mode": "glass",
+        "accent": "blue",
+        "font_family": "",
+        "font_scale": 1.0,
+        "surface": 0.84,
+        "ui_rev": 3,
+        "glass_opacity": 58.0,
+        "glass_blur": 18.0,
+        "glass_radius": 20.0,
+        "glass_contrast": 82.0,
+        "glass_border_width": 1.0,
+        "glass_border_opacity": 35.0,
+        "solid_preset": "black",
+        "solid_bg": "#000000",
+        "solid_bg_opacity": 100.0,
+        "solid_text": "#FFFFFF",
+        "solid_text_opacity": 100.0,
+        "solid_text_contrast": 100.0,
+        "bg_image": "",
+        "bg_image_fit": "cover",
+        "bg_image_blur": 0,
+        "bg_image_dim": 1.0,
+        "recycle_enabled": True,
     }
 
 
@@ -65,7 +96,7 @@ class Store:
             self._atomic_write(data)
             return data
         try:
-            with self.path.open("r", encoding="utf-8") as fh:
+            with self.path.open("r", encoding="utf-8-sig") as fh:  # 容忍外部编辑产生的 BOM
                 data = json.load(fh)
             if not isinstance(data, dict):
                 raise ValueError("root must be an object")
@@ -89,6 +120,21 @@ class Store:
             base["wrongbook"] = {}
         if not isinstance(base.get("wordbook"), dict):
             base["wordbook"] = {}
+        settings = base.get("settings")
+        if not isinstance(settings, dict):
+            settings = {}
+        merged = default_settings()
+        merged.update({k: v for k, v in settings.items() if k in merged})
+        # v1.4 UI refresh: migrate the old fully-opaque / very-large-radius
+        # defaults once so existing profiles immediately receive the compact
+        # glass treatment. Accent and light/dark preference are preserved.
+        if int(settings.get("ui_rev", 0) or 0) < 3:
+            if float(merged.get("surface", 1.0) or 1.0) >= 0.90:
+                merged["surface"] = 0.84
+            if float(merged.get("glass_radius", 0) or 0) > 22:
+                merged["glass_radius"] = 20.0
+            merged["ui_rev"] = 3
+        base["settings"] = merged
         practice = base.get("practice")
         if not isinstance(practice, dict):
             practice = default_payload()["practice"]
@@ -167,6 +213,15 @@ class Store:
         rows = [r for r in self.data.get("history", []) if isinstance(r, dict)]
         return sorted(rows, key=lambda r: r.get("completed_at", ""), reverse=True)
 
+    def update_history_record(self, record_id: str, patch: dict[str, Any]) -> bool:
+        """按记录 id 原地更新历史字段（TeleAgent 桥接回填用）。"""
+        with self._lock:
+            for row in self.data.get("history", []):
+                if isinstance(row, dict) and row.get("id") == record_id:
+                    row.update(patch)
+                    return self.save()
+        return False
+
     # ------------------------------------------------------------ practice
     def record_practice(self, category: str, correct: bool) -> bool:
         with self._lock:
@@ -236,6 +291,20 @@ class Store:
             self.data.setdefault("wrongbook", {}).pop(qid, None)
         return self.save()
 
+    def restore_wrong(self, item: dict[str, Any]) -> bool:
+        """回收站恢复：把完整的错题条目原样放回。"""
+        qid = str(item.get("question_id") or item.get("id") or "")
+        if not qid:
+            return False
+        with self._lock:
+            book = self.data.setdefault("wrongbook", {})
+            existing = book.get(qid)
+            if isinstance(existing, dict):
+                existing.update({k: v for k, v in item.items() if k})
+            else:
+                book[qid] = item
+        return self.save()
+
     def clear_wrong(self) -> bool:
         with self._lock:
             self.data["wrongbook"] = {}
@@ -294,6 +363,22 @@ class Store:
             self.data.setdefault("wordbook", {}).pop(word_id, None)
         return self.save()
 
+    def restore_word(self, item: dict[str, Any]) -> bool:
+        """回收站恢复：把完整的词条原样放回。"""
+        key = str(item.get("id") or (item.get("term") or "").lower() or "")
+        if not key:
+            return False
+        restored = dict(item)
+        restored["id"] = key
+        with self._lock:
+            book = self.data.setdefault("wordbook", {})
+            existing = book.get(key)
+            if isinstance(existing, dict):
+                existing.update(restored)
+            else:
+                book[key] = restored
+        return self.save()
+
     def clear_words(self) -> bool:
         with self._lock:
             self.data["wordbook"] = {}
@@ -327,6 +412,44 @@ class Store:
             "practice_accuracy": (correct / attempts * 100.0) if attempts else 0.0,
             "recent": history[:3],
         }
+
+    def asr_model(self) -> str:
+        """Which local speech model the listening drill should use."""
+        from .listening_media import DEFAULT_MODEL, MODELS
+
+        asr = self.data.get("asr")
+        name = asr.get("model") if isinstance(asr, dict) else None
+        return name if isinstance(name, str) and name in MODELS else DEFAULT_MODEL
+
+    def set_asr_model(self, name: str) -> bool:
+        from .listening_media import MODELS
+
+        if name not in MODELS:
+            return False
+        self.data["asr"] = {"model": name}
+        return self.save()
+
+    # ------------------------------------------------------------- settings
+    def settings(self) -> dict[str, Any]:
+        merged = default_settings()
+        stored = self.data.get("settings")
+        if isinstance(stored, dict):
+            merged.update({k: v for k, v in stored.items() if k in merged})
+        return merged
+
+    def update_settings(self, patch: dict[str, Any]) -> bool:
+        merged = self.settings()
+        merged.update({k: v for k, v in patch.items() if k in merged})
+        with self._lock:
+            self.data["settings"] = merged
+        return self.save()
+
+    def settings_get(self, key: str, fallback: Any = None) -> Any:
+        merged = self.settings()
+        return merged.get(key, fallback)
+
+    def settings_set(self, key: str, value: Any) -> bool:
+        return self.update_settings({key: value})
 
     def export_backup(self, destination: Path | str) -> Path:
         destination = Path(destination)

@@ -29,6 +29,7 @@ from ..theme import (
     icon_box,
     pill,
     selectable_text,
+    SURFACE,
 )
 
 
@@ -46,10 +47,13 @@ def option_item(
     on_click=None,
     status: str = "idle",
     disabled: bool = False,
+    on_select=None,
 ) -> ft.Container:
     """A large, touch-friendly option row.
 
     status: idle | correct | wrong. `selected` controls the teal "picked" state.
+    v1.4.1: ``on_select`` 使选项文本支持划词翻译；对文本的单击经
+    ``on_tap`` 转回 ``on_click``，划词与点选作答互不干扰。
     """
     if status == "correct":
         bg = SUCCESS_BG
@@ -73,7 +77,7 @@ def option_item(
         text_color = INK
         trailing = ft.Icon(ft.Icons.CHECK_ROUNDED, size=17, color=TEAL)
     else:
-        bg = ft.Colors.with_opacity(0.54, WHITE)
+        bg = ft.Colors.with_opacity(0.54, SURFACE)
         border = ft.Border.all(1, "#DDE8F2")
         badge_bg = "#EDF3F8"
         badge_fg = INK_SOFT
@@ -97,13 +101,14 @@ def option_item(
         ),
         ft.Container(
             expand=True,
-            content=ft.Text(
+            content=selectable_text(
                 text,
                 size=13.5,
                 color=text_color,
                 weight=ft.FontWeight.W_500,
-                style=ft.TextStyle(height=1.5),
-                selectable=True,
+                line_height=1.5,
+                on_select=on_select,
+                on_tap=(lambda _e, k=key: on_click(k)) if (on_click and not disabled) else None,
             ),
         ),
     ]
@@ -142,7 +147,7 @@ def material_block(
         ft.Icon(icon, size=14, color=TEAL),
         ft.Text(
             label,
-            size=9.5,
+            size=11.5,
             color=TEAL_DARK,
             weight=ft.FontWeight.W_700,
             no_wrap=True,
@@ -150,12 +155,12 @@ def material_block(
         ft.Container(expand=True),
     ]
     if category == "listening":
-        meta.append(pill("文字仿真", bg="#EEF4F3", fg=SUCCESS, size=9))
+        meta.append(pill("文字仿真", bg="#EEF4F3", fg=SUCCESS, size=11))
     else:
         meta.append(
             ft.Text(
                 question.get("section", ""),
-                size=9.5,
+                size=11.5,
                 color=FAINT,
                 no_wrap=True,
             )
@@ -199,13 +204,13 @@ def question_meta_line(
             f"{section_cn(question.get('category', ''))} · {question.get('section', '')}",
             bg=TEAL_LIGHT,
             fg=TEAL_DARK,
-            size=10,
+            size=11,
         ),
-        pill(type_label, bg=SKY, fg=INDIGO, size=10),
+        pill(type_label, bg=SKY, fg=INDIGO, size=11),
         ft.Container(expand=True),
         ft.Text(
             f"{number:02d} / {total}",
-            size=10.5,
+            size=11.5,
             color=FAINT,
             no_wrap=True,
         ),
@@ -219,14 +224,15 @@ def question_meta_line(
     )
 
 
-def question_prompt(question: dict[str, Any]) -> ft.Control:
-    return ft.Text(
+def question_prompt(question: dict[str, Any], *, on_select=None) -> ft.Control:
+    """题干。v1.4.1：``on_select`` 支持划词翻译（真实拖选子串）。"""
+    return selectable_text(
         question.get("question", ""),
         size=17,
-        weight=ft.FontWeight.W_700,
         color=INK,
-        style=ft.TextStyle(height=1.5),
-        selectable=True,
+        weight=ft.FontWeight.W_700,
+        line_height=1.5,
+        on_select=on_select,
     )
 
 
@@ -237,14 +243,14 @@ def section_strip(question: dict[str, Any]) -> ft.Control:
                 [
                     ft.Text(
                         section_name(question.get("category", "")),
-                        size=9.5,
+                        size=11.5,
                         weight=ft.FontWeight.W_700,
                         color=TEAL_DARK,
                         no_wrap=True,
                     ),
                     ft.Text(
                         section_cn(question.get("category", "")),
-                        size=10,
+                        size=11,
                         color=FAINT,
                         no_wrap=True,
                     ),
@@ -254,7 +260,7 @@ def section_strip(question: dict[str, Any]) -> ft.Control:
             ft.Container(expand=True),
             ft.Text(
                 CATEGORY_LABELS.get(question.get("category", ""), ""),
-                size=10,
+                size=11,
                 color=FAINT,
                 no_wrap=True,
             ),
@@ -289,7 +295,7 @@ def explanation_block(
                         ft.Container(expand=True),
                         ft.Text(
                             f"正确答案 {answer_text(question.get('answers'))}",
-                            size=10.5,
+                            size=11.5,
                             color=header_fg,
                             no_wrap=True,
                         ),
@@ -317,7 +323,7 @@ def explanation_block(
                                 ft.Container(expand=True),
                                 ft.Text(
                                     f"你的答案 {answer_text(user_answer)}",
-                                    size=9.5,
+                                    size=11.5,
                                     color=FAINT,
                                     no_wrap=True,
                                 ),
