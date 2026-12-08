@@ -21,7 +21,7 @@ classifiers = [
 ]
 dependencies = [
     "flet==1.0.5",
-    "flet-audio==1.0.5",
+    "flet-audio==1.1.4",
     "pypdf==6.21.4",
     "pillow>=11.0",
     "faster-whisper==1.2.1",
