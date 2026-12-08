@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import asyncio
 import re
@@ -18,6 +18,7 @@ from ..paperlib import (
     paper_questions,
     score_paper,
 )
+from ..skill_bridge import pending_note_tasks, wake_teleagent, write_score_task, write_note_task
 from ..scoring import remaining_seconds, session_elapsed
 from ..theme import (
     BLUSH,
@@ -55,6 +56,8 @@ from ..theme import (
     progress_track,
     selectable_text,
     text_action,
+    DIALOG_BG,
+    SURFACE,
 )
 from ..utils import fmt_clock, fmt_duration, fmt_score, now_iso, uid
 from .qcomponents import material_block, option_item
@@ -205,7 +208,7 @@ class PaperExamView:
                     width=34,
                     height=34,
                     border_radius=10,
-                    bgcolor=ft.Colors.with_opacity(0.55, WHITE),
+                    bgcolor=ft.Colors.with_opacity(0.55, SURFACE),
                     border=ft.Border.all(1, LINE_SOFT),
                     alignment=ft.Alignment(0, 0),
                     content=ft.Icon(ft.Icons.ARROW_BACK_ROUNDED, size=17, color=INK_SOFT),
@@ -233,7 +236,7 @@ class PaperExamView:
                         action_button(
                             "AI 设置",
                             variant="secondary",
-                            icon=ft.Icons.AUTO_AWESOME_ROUNDED,
+                            icon=ft.Icons.INFO_OUTLINE_ROUNDED,
                             height=38,
                             font_size=11,
                             on_click=self.app.show_ai_settings,
@@ -291,7 +294,7 @@ class PaperExamView:
                         ft.Icon(ft.Icons.INFO_OUTLINE_ROUNDED, size=14, color=FAINT),
                         ft.Text(
                             "导入试卷的音频与 JSON 均保存在本地；不会上传到除 AI 接口以外的服务。",
-                            size=10.5,
+                            size=11.5,
                             color=FAINT,
                         ),
                     ],
@@ -333,9 +336,19 @@ class PaperExamView:
                     lambda p=paper: self._delete_paper(p),
                     icon=ft.Icons.DELETE_OUTLINE_ROUNDED,
                     color=FAINT,
-                    size=10,
+                    size=11,
                 ),
             )
+        actions.insert(
+            0,
+            text_action(
+                "解析",
+                lambda p=paper: self._push_analysis_task(p),
+                icon=ft.Icons.QUERY_STATS_ROUNDED,
+                color=FAINT,
+                size=11,
+            ),
+        )
         return glass_card(
             ft.Column(
                 [
@@ -362,7 +375,7 @@ class PaperExamView:
                                     ft.Text(
                                         f"{meta.get('level', 'CET-4')} · {int(meta.get('duration_sec', 7500)) // 60} 分钟"
                                         + (f" · {created}" if created else ""),
-                                        size=9.5,
+                                        size=11.5,
                                         color=FAINT,
                                     ),
                                 ],
@@ -375,10 +388,10 @@ class PaperExamView:
                     ),
                     ft.Row(
                         [
-                            pill("内置示例" if is_builtin else "用户导入", bg=TEAL_LIGHT if is_builtin else SKY, fg=TEAL_DARK if is_builtin else INDIGO, size=9),
-                            pill(f"听力 {listening}", bg="#EEF5F2", fg=SUCCESS, size=9),
-                            pill(f"阅读 {reading}", bg=INDIGO_LIGHT, fg=INDIGO, size=9),
-                            pill("含音频" if audio else "无音频", bg=SAND if audio else "#F3F0EA", fg=WARNING if audio else FAINT, size=9),
+                            pill("内置示例" if is_builtin else "用户导入", bg=TEAL_LIGHT if is_builtin else SKY, fg=TEAL_DARK if is_builtin else INDIGO, size=11),
+                            pill(f"听力 {listening}", bg="#EEF5F2", fg=SUCCESS, size=11),
+                            pill(f"阅读 {reading}", bg=INDIGO_LIGHT, fg=INDIGO, size=11),
+                            pill("含音频" if audio else "无音频", bg=SAND if audio else "#F3F0EA", fg=WARNING if audio else FAINT, size=11),
                         ],
                         spacing=6,
                         wrap=True,
@@ -388,7 +401,7 @@ class PaperExamView:
                         [
                             ft.Text(
                                 f"写作 + 翻译 AI 评分 · {listening + reading} 道客观题",
-                                size=10,
+                                size=11,
                                 color=MUTED,
                                 expand=True,
                             ),
@@ -405,18 +418,112 @@ class PaperExamView:
             fill=0.64,
         )
 
+    def _push_analysis_task(self, paper: dict[str, Any]) -> None:
+        """v1.4.0：试卷解析先弹通道选择框（TeleAgent 桥 / 外部配置 AI）。"""
+        from ..channel import choose_channel
+
+        choose_channel(
+            self.app,
+            title="选择试卷解析方式",
+            description=f"为《{paper.get('paper', {}).get('title', '')}》生成整卷解析报告（重难点词汇 / 长难句 / 备考建议），完成后在「报告」页阅读。",
+            tele_caption="落报告任务 → 自动唤醒 TeleAgent，触发语已预填剪贴板，粘贴发送即可；报告写回后自动出现在「报告」页。",
+            ai_caption="用已配置的 AI 接口在本机直接生成解析报告（生成中弹进度窗，完成后自动保存到「报告」页）。",
+            on_teleagent=lambda p=paper: self._push_analysis_teleagent(p),
+            on_ai=lambda p=paper: self._analysis_via_ai(p),
+        )
+
+    def _push_analysis_teleagent(self, paper: dict[str, Any]) -> None:
+        """TeleAgent 桥：落 note 任务 + 唤醒客户端（原方式）。"""
+        data_dir = self.store.path.parent
+        pid = paper.get("paper", {}).get("id", "")
+        for task in pending_note_tasks(data_dir, note_type="analysis"):
+            if task.get("paper", {}).get("id") == pid:
+                self.app.notify(
+                    "这套试卷已有待处理的解析任务：TeleAgent 会自动生成，稍后到「报告」页阅读。",
+                    "info",
+                )
+                return
+        task = write_note_task(
+            data_dir,
+            note_type="analysis",
+            title=f"试卷解析 · {paper.get('paper', {}).get('title', '')}",
+            level=paper.get("paper", {}).get("level", ""),
+            paper=paper,
+        )
+        wake = wake_teleagent(data_dir, kind="note")
+        if wake["clipboard"]:
+            self.app.notify(
+                "已唤醒 TeleAgent：切过去按 Ctrl+V 回车发送，报告生成后在「报告」页直接阅读。",
+                "success",
+            )
+        else:
+            self.app.notify(
+                "解析任务已创建：在 TeleAgent 中说「处理四六级报告任务」即可开始，报告生成后在「报告」页阅读。",
+                "info",
+            )
+
+    def _analysis_via_ai(self, paper: dict[str, Any]) -> None:
+        """外部 AI：本机生成整卷解析报告 → 存入 notes（报告页即时可见）。"""
+        from ..ai_notes import generate_analysis_note
+
+        meta = paper.get("paper", {})
+        status = ft.Text("AI 正在生成整卷解析…", size=12, color=INK)
+        bar = progress_track(0.2, height=7, color=TEAL)
+        dialog = ft.AlertDialog(
+            modal=True,
+            bgcolor=DIALOG_BG,
+            shape=ft.RoundedRectangleBorder(radius=24),
+            title=ft.Row(
+                [
+                    icon_box(ft.Icons.QUERY_STATS_ROUNDED, color=INDIGO, bg=INDIGO_LIGHT, size=36, icon_size=17, radius=11),
+                    ft.Text("AI 生成解析报告", size=17, weight=ft.FontWeight.W_700, color=INK),
+                ],
+                spacing=10,
+            ),
+            content=ft.Container(
+                width=self.app._dialog_width(430),
+                content=ft.Column(
+                    [status, bar, ft.Text("重难点词汇 / 长难句分析 / 备考建议，完成后自动保存到「报告」页。", size=11, color=FAINT)],
+                    spacing=12,
+                ),
+            ),
+        )
+        self.app.page.show_dialog(dialog)
+
+        async def run() -> None:
+            try:
+                note = await generate_analysis_note(self.app.ai, self.store.path.parent, paper)
+            except Exception as exc:
+                traceback.print_exc()
+                try:
+                    self.app.page.pop_dialog()
+                except Exception:
+                    pass
+                self.app.notify(f"AI 解析生成失败：{exc}", "error")
+                return
+            try:
+                self.app.page.pop_dialog()
+            except Exception:
+                pass
+            self.app.notify(f"解析报告已生成：{note.get('title', '')}（报告页可读）", "success")
+            try:
+                self.app.navigate("notes")
+            except Exception:
+                pass
+
+        self.app.page.run_task(run)
+
     def _delete_paper(self, paper: dict[str, Any]) -> None:
         pid = paper.get("paper", {}).get("id", "")
         title = paper.get("paper", {}).get("title", "")
 
         def do_delete() -> None:
-            self.library.delete_imported(pid)
-            self.app.render()
-            self.app.notify(f"已删除试卷：{title}", "success")
+            # v1.3.0：软删除优先（回收站可在设置里恢复）； builtin 样卷仍直接删
+            self.app._delete_paper_soft_or_hard(paper)
 
         self.app.confirm(
             "删除这套试卷？",
-            f"将从本地删除「{title}」的 JSON 与音频文件，历史成绩不受影响。",
+            f"「{title}」将移入回收站（可在设置中恢复；关闭回收站则直接删除 JSON 与音频）。",
             confirm_label="删除试卷",
             danger=True,
             on_confirm=do_delete,
@@ -512,7 +619,7 @@ class PaperExamView:
                 ft.Text("全真模考", size=15, weight=ft.FontWeight.W_700, color=INK, no_wrap=True),
                 ft.Text(
                     paper_title,
-                    size=9.5,
+                    size=11.5,
                     color=FAINT,
                     max_lines=1,
                     overflow=ft.TextOverflow.ELLIPSIS,
@@ -528,7 +635,7 @@ class PaperExamView:
                         width=34,
                         height=34,
                         border_radius=10,
-                        bgcolor=ft.Colors.with_opacity(0.55, WHITE),
+                        bgcolor=ft.Colors.with_opacity(0.55, SURFACE),
                         border=ft.Border.all(1, LINE_SOFT),
                         alignment=ft.Alignment(0, 0),
                         content=ft.Icon(ft.Icons.ARROW_BACK_ROUNDED, size=17, color=INK_SOFT),
@@ -588,7 +695,7 @@ class PaperExamView:
                                 [
                                     ft.Text(
                                         detail,
-                                        size=9,
+                                        size=11,
                                         color="#DDF2ED" if active else FAINT,
                                         no_wrap=True,
                                     )
@@ -601,7 +708,7 @@ class PaperExamView:
                         vertical_alignment=ft.CrossAxisAlignment.CENTER,
                     ),
                     padding=ft.Padding.symmetric(horizontal=8 if compact else 11, vertical=9),
-                    bgcolor=TEAL if active else ft.Colors.with_opacity(0.42, WHITE),
+                    bgcolor=TEAL if active else ft.Colors.with_opacity(0.42, SURFACE),
                     border=ft.Border.all(1, "#B9DED8" if active else LINE_SOFT),
                     border_radius=13,
                     expand=True,
@@ -673,7 +780,7 @@ class PaperExamView:
     def _writing_content(self) -> ft.Control:
         task = (self.paper or {}).get("writing", {})
         text = self.session.get("text_answers", {}).get("writing", "")
-        self._writing_count = ft.Text(f"{len(text.split())} words", size=10, color=FAINT)
+        self._writing_count = ft.Text(f"{len(text.split())} words", size=11, color=FAINT)
         editor = ft.TextField(
             value=text,
             multiline=True,
@@ -681,7 +788,7 @@ class PaperExamView:
             max_lines=24,
             border_radius=16,
             filled=True,
-            bgcolor=ft.Colors.with_opacity(0.46, WHITE),
+            bgcolor=ft.Colors.with_opacity(0.46, SURFACE),
             border_color="#D8E4EE",
             focused_border_color=TEAL,
             color=INK,
@@ -700,7 +807,7 @@ class PaperExamView:
                                     ft.Text("Part I Writing", size=16, weight=ft.FontWeight.W_700, color=INK),
                                     body(
                                         f"{task.get('word_limit', [120, 180])[0]}-{task.get('word_limit', [120, 180])[1]} words · 30 minutes",
-                                        size=10,
+                                        size=11,
                                     ),
                                 ],
                                 spacing=0,
@@ -721,7 +828,7 @@ class PaperExamView:
                     frosted_panel(
                         ft.Text(
                             "交卷后由 AI 按 CET 写作 15 分制评分，再折算为 106.5 分。",
-                            size=10.5,
+                            size=11.5,
                             color=INK_SOFT,
                             style=ft.TextStyle(height=1.5),
                         ),
@@ -784,7 +891,7 @@ class PaperExamView:
     def _translation_content(self) -> ft.Control:
         task = (self.paper or {}).get("translation", {})
         text = self.session.get("text_answers", {}).get("translation", "")
-        self._translation_count = ft.Text(f"{len(text.split())} words", size=10, color=FAINT)
+        self._translation_count = ft.Text(f"{len(text.split())} words", size=11, color=FAINT)
         editor = ft.TextField(
             value=text,
             multiline=True,
@@ -792,7 +899,7 @@ class PaperExamView:
             max_lines=22,
             border_radius=16,
             filled=True,
-            bgcolor=ft.Colors.with_opacity(0.46, WHITE),
+            bgcolor=ft.Colors.with_opacity(0.46, SURFACE),
             border_color="#D8E4EE",
             focused_border_color=TEAL,
             color=INK,
@@ -809,7 +916,7 @@ class PaperExamView:
                             ft.Column(
                                 [
                                     ft.Text("Part IV Translation", size=16, weight=ft.FontWeight.W_700, color=INK),
-                                    body("30 minutes · 全文翻译", size=10),
+                                    body("30 minutes · 全文翻译", size=11),
                                 ],
                                 spacing=0,
                             ),
@@ -829,7 +936,7 @@ class PaperExamView:
                     frosted_panel(
                         ft.Text(
                             "交卷后由 AI 按 CET 翻译 15 分制评分，再折算为 106.5 分。译文会自动保存。",
-                            size=10.5,
+                            size=11.5,
                             color=INK_SOFT,
                             style=ft.TextStyle(height=1.5),
                         ),
@@ -891,7 +998,7 @@ class PaperExamView:
         if not qs:
             return glass_card(empty_state("没有听力题", "这套试卷未包含听力题目。", icon=ft.Icons.HEADPHONES_ROUNDED), padding=16)
         audio_bar = self._audio_bar_control()
-        card = glass_card(self._listening_question_body(), padding=22, expand=True)
+        card = glass_card(self._listening_question_body(), padding=16, expand=True)
         sidebar = glass_card(self._listening_sidebar(), padding=18, width=280)
         if self.app.page.width >= 1000:
             layout_control = ft.Row([card, sidebar], expand=True, spacing=14, vertical_alignment=ft.CrossAxisAlignment.START)
@@ -912,6 +1019,7 @@ class PaperExamView:
                     text,
                     selected=chr(65 + i) in answer,
                     on_click=lambda key, qid=qid: self._choose_single(qid, key),
+                    on_select=lambda t, n=(idx + 1): self.app.translate_selection(t, source=f"听力第 {n} 题选项"),
                 )
                 for i, text in enumerate(q.get("options", []))
             ],
@@ -922,23 +1030,24 @@ class PaperExamView:
             [
                 ft.Row(
                     [
-                        pill("听力理解", bg=TEAL_LIGHT, fg=TEAL_DARK, size=10),
-                        pill("单选题", bg=SKY, fg=INDIGO, size=10),
+                        pill("听力理解", bg=TEAL_LIGHT, fg=TEAL_DARK, size=11),
+                        pill("单选题", bg=SKY, fg=INDIGO, size=11),
                         ft.Container(expand=True),
-                        ft.Text(f"{idx + 1:02d} / {len(qs):02d}", size=10, color=FAINT),
+                        ft.Text(f"{idx + 1:02d} / {len(qs):02d}", size=11, color=FAINT),
                     ],
                     spacing=7,
                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
                 ),
                 divider(),
-                ft.Text(
+                selectable_text(
                     q.get("question") or "请根据录音内容选择最佳答案。",
                     size=17,
-                    weight=ft.FontWeight.W_700,
                     color=INK,
-                    style=ft.TextStyle(height=1.5),
+                    weight=ft.FontWeight.W_700,
+                    line_height=1.5,
+                    on_select=lambda t, n=(idx + 1): self.app.translate_selection(t, source=f"听力第 {n} 题"),
                 ),
-                ft.Text("听力音频播放中不可暂停，请边听边作答。", size=10.5, color=FAINT),
+                ft.Text("听力音频播放中不可暂停，请边听边作答。", size=11.5, color=FAINT),
                 options,
                 divider(),
                 ft.Row(
@@ -966,12 +1075,12 @@ class PaperExamView:
                     width=34,
                     height=31,
                     border_radius=9,
-                    bgcolor=TEAL if active else ("#D8ECE7" if has else ft.Colors.with_opacity(0.45, WHITE)),
+                    bgcolor=TEAL if active else (TEAL_LIGHT if has else ft.Colors.with_opacity(0.45, SURFACE)),
                     border=ft.Border.all(1, TEAL_DARK if active else ("#B8DCD4" if has else LINE_SOFT)),
                     alignment=ft.Alignment(0, 0),
                     content=ft.Text(
                         str(i + 1),
-                        size=10.5,
+                        size=11.5,
                         color=WHITE if active else (TEAL_DARK if has else MUTED),
                         weight=ft.FontWeight.W_700 if active or has else ft.FontWeight.W_500,
                     ),
@@ -985,7 +1094,7 @@ class PaperExamView:
                     [
                         ft.Text("答题卡", size=16, weight=ft.FontWeight.W_700, color=INK),
                         ft.Container(expand=True),
-                        pill(f"{answered}/{len(qs)}", bg=TEAL_LIGHT, fg=TEAL_DARK, size=10),
+                        pill(f"{answered}/{len(qs)}", bg=TEAL_LIGHT, fg=TEAL_DARK, size=11),
                     ],
                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
                 ),
@@ -1006,7 +1115,7 @@ class PaperExamView:
                     font_size=12,
                     on_click=self._confirm_submit,
                 ),
-                ft.Text("听力音频不可暂停", size=9, color=FAINT, text_align=ft.TextAlign.CENTER),
+                ft.Text("听力音频不可暂停", size=11, color=FAINT, text_align=ft.TextAlign.CENTER),
             ],
             spacing=11,
         )
@@ -1015,7 +1124,7 @@ class PaperExamView:
         return ft.Row(
             [
                 ft.Container(width=8, height=8, border_radius=3, bgcolor=color),
-                ft.Text(label, size=9, color=MUTED),
+                ft.Text(label, size=11, color=MUTED),
             ],
             spacing=4,
             tight=True,
@@ -1072,13 +1181,13 @@ class PaperExamView:
                 ft.Container(
                     content=ft.Text(
                         p.get("title", f"Passage {i+1}"),
-                        size=10.5,
+                        size=11.5,
                         color=WHITE if i == idx else INK_SOFT,
                         weight=ft.FontWeight.W_600,
                         no_wrap=True,
                     ),
                     padding=ft.Padding.symmetric(horizontal=11, vertical=7),
-                    bgcolor=TEAL if i == idx else ft.Colors.with_opacity(0.42, WHITE),
+                    bgcolor=TEAL if i == idx else ft.Colors.with_opacity(0.42, SURFACE),
                     border=ft.Border.all(1, "#B9DED8" if i == idx else LINE_SOFT),
                     border_radius=999,
                     on_click=lambda _e, n=i: self._select_passage(n),
@@ -1096,7 +1205,7 @@ class PaperExamView:
                         [
                             ft.Text(passage.get("title", "Reading"), size=15, weight=ft.FontWeight.W_700, color=INK),
                             ft.Container(expand=True),
-                            pill("左原文 · 可上下滚动", bg=TEAL_LIGHT, fg=TEAL_DARK, size=9),
+                            pill("左原文 · 可上下滚动", bg=TEAL_LIGHT, fg=TEAL_DARK, size=11),
                         ],
                         vertical_alignment=ft.CrossAxisAlignment.CENTER,
                     ),
@@ -1119,15 +1228,17 @@ class PaperExamView:
                 spacing=12,
                 scroll=ft.ScrollMode.AUTO,
                 expand=True,
+                horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
             ),
             padding=20,
-            expand=True,
+            expand=3,
         )
         compact = self.app.page.width < 900
         bank_panel = self._bank_panel(passage)
+        questions = passage.get("questions", [])
         question_blocks = [
             self._reading_question_block(q, passage)
-            for q in passage.get("questions", [])
+            for q in questions
         ]
         right_header = ft.Row(
             [
@@ -1142,7 +1253,7 @@ class PaperExamView:
                     "右题目 · 可上下滚动",
                     bg=INDIGO_LIGHT,
                     fg=INDIGO,
-                    size=9,
+                    size=11,
                 ),
             ],
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
@@ -1168,10 +1279,14 @@ class PaperExamView:
             spacing=10,
             expand=True,
         )
+        if not questions:
+            # Some imported passages legitimately contain no questions. Do not
+            # reserve an empty right pane for them.
+            return ft.Column([selector, left], spacing=10, expand=True)
         right = glass_card(
             right_body,
             padding=18,
-            expand=True,
+            expand=2,
         )
         if not compact:
             panes: ft.Control = ft.Row([left, right], expand=True, spacing=14, vertical_alignment=ft.CrossAxisAlignment.STRETCH)
@@ -1225,7 +1340,7 @@ class PaperExamView:
                                 alignment=ft.Alignment(0, 0),
                                 content=ft.Text(
                                     key,
-                                    size=10.5,
+                                    size=11.5,
                                     color=TEAL_DARK if not is_paragraph else INDIGO,
                                     weight=ft.FontWeight.W_700,
                                 ),
@@ -1254,7 +1369,7 @@ class PaperExamView:
                         vertical_alignment=ft.CrossAxisAlignment.START,
                     ),
                     padding=ft.Padding.symmetric(horizontal=8, vertical=7),
-                    bgcolor=ft.Colors.with_opacity(0.36, WHITE),
+                    bgcolor=ft.Colors.with_opacity(0.36, SURFACE),
                     border=ft.Border.all(1, LINE_SOFT),
                     border_radius=10,
                 )
@@ -1264,12 +1379,11 @@ class PaperExamView:
                 ft.Column(
                     [
                         ft.Text(title, size=12, weight=ft.FontWeight.W_700, color=INK),
-                        ft.Text(en, size=8, color=FAINT, weight=ft.FontWeight.W_700),
                     ],
                     spacing=0,
                 ),
                 ft.Container(expand=True),
-                ft.Text(hint, size=10, color=FAINT, no_wrap=True),
+                ft.Text(hint, size=11, color=FAINT, no_wrap=True),
             ],
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
         )
@@ -1307,23 +1421,24 @@ class PaperExamView:
                         border_radius=8,
                         bgcolor=TEAL_LIGHT,
                         alignment=ft.Alignment(0, 0),
-                        content=ft.Text(str(number), size=10, color=TEAL_DARK, weight=ft.FontWeight.W_700),
+                        content=ft.Text(str(number), size=11, color=TEAL_DARK, weight=ft.FontWeight.W_700),
                     ),
-                    ft.Text(
-                        q.get("question", ""),
-                        size=12.5,
-                        color=INK,
-                        weight=ft.FontWeight.W_600,
-                        selectable=True,
-                        on_selection_change=lambda e: self.app.translate_selection(e.selected_text, source=f"阅读第 {number} 题"),
+                    ft.Container(
                         expand=True,
-                        style=ft.TextStyle(height=1.5),
+                        content=selectable_text(
+                            q.get("question", ""),
+                            size=12.5,
+                            color=INK,
+                            weight=ft.FontWeight.W_600,
+                            line_height=1.5,
+                            on_select=lambda t, n=number: self.app.translate_selection(t, source=f"阅读第 {n} 题"),
+                        ),
                     ),
                     ft.Container(
                         width=28,
                         height=28,
                         border_radius=8,
-                        bgcolor=WARNING_BG if marked else ft.Colors.with_opacity(0.35, WHITE),
+                        bgcolor=WARNING_BG if marked else ft.Colors.with_opacity(0.35, SURFACE),
                         alignment=ft.Alignment(0, 0),
                         content=ft.Icon(
                             ft.Icons.BOOKMARK_ROUNDED if marked else ft.Icons.BOOKMARK_BORDER_ROUNDED,
@@ -1353,12 +1468,12 @@ class PaperExamView:
                             width=34,
                             height=30,
                             border_radius=8,
-                            bgcolor=TEAL if key == selected else ft.Colors.with_opacity(0.45, WHITE),
+                            bgcolor=TEAL if key == selected else ft.Colors.with_opacity(0.45, SURFACE),
                             border=ft.Border.all(1, TEAL_DARK if key == selected else LINE_SOFT),
                             alignment=ft.Alignment(0, 0),
                             content=ft.Text(
                                 key,
-                                size=10,
+                                size=11,
                                 color=WHITE if key == selected else MUTED,
                                 weight=ft.FontWeight.W_700 if key == selected else ft.FontWeight.W_500,
                             ),
@@ -1382,6 +1497,7 @@ class PaperExamView:
                             text,
                             selected=chr(65 + i) in answer,
                             on_click=lambda key, qid=qid: self._choose_reading(qid, key),
+                            on_select=lambda t, n=number: self.app.translate_selection(t, source=f"阅读第 {n} 题选项"),
                         )
                         for i, text in enumerate(options)
                     ],
@@ -1481,16 +1597,16 @@ class PaperExamView:
 
     def _audio_bar_control(self) -> ft.Control:
         self._audio_bar = progress_track(0, height=6, color=TEAL)
-        self._audio_position_text = ft.Text("00:00", size=10, color=FAINT)
+        self._audio_position_text = ft.Text("00:00", size=11, color=FAINT)
         self._audio_status_text = ft.Text(
             "进入听力后自动播放，播放期间不可暂停" if self._audio_source() else "本试卷未提供听力音频",
-            size=10,
+            size=11,
             color=WARNING if self._audio_source() else FAINT,
             weight=ft.FontWeight.W_600,
         )
         self._audio_duration_text = ft.Text(
             fmt_clock(self._audio_duration_ms / 1000) if self._audio_duration_ms else "--:--",
-            size=10,
+            size=11,
             color=FAINT,
         )
         return glass_card(
@@ -1508,9 +1624,9 @@ class PaperExamView:
                                 expand=True,
                             ),
                             self._audio_position_text,
-                            ft.Text("/", size=10, color=FAINT),
+                            ft.Text("/", size=11, color=FAINT),
                             self._audio_duration_text,
-                            pill("不可暂停", bg=WARNING_BG, fg=WARNING, size=9),
+                            pill("不可暂停", bg=WARNING_BG, fg=WARNING, size=11),
                         ],
                         spacing=8,
                         vertical_alignment=ft.CrossAxisAlignment.CENTER,
@@ -1643,40 +1759,73 @@ class PaperExamView:
             notes.append(f"{unanswered} 道客观题未作答")
         if missing_text:
             notes.append("、".join(missing_text) + "未填写")
-        message = "；".join(notes) if notes else "所有题目均已作答。"
-        message += " 交卷后将调用 AI 评分写作与翻译，可能等待十几秒，之后不可修改。"
-        self.app.confirm(
-            "确认提交试卷？",
-            message,
-            confirm_label="确认交卷",
-            cancel_label="继续答题",
-            on_confirm=lambda: self._submit("manual"),
+        message = ";".join(notes) if notes else "所有题目均已作答。"
+        message += " 交卷后将评分写作与翻译（可选 TeleAgent 或外部 AI），之后不可修改。"
+
+        has_subjective = bool(
+            (text.get("writing") or "").strip() or (text.get("translation") or "").strip()
         )
 
-    def _submit(self, completed_by: str) -> None:
+        def do_submit(mode: str = "auto") -> None:
+            self._submit("manual", mode=mode)
+
+        if not has_subjective:
+            # 无主观题作答：无需选择评分通道，直接交卷
+            self.app.confirm(
+                "确认提交试卷？",
+                message,
+                confirm_label="确认交卷",
+                cancel_label="继续答题",
+                on_confirm=do_submit,
+            )
+            return
+
+        from ..channel import choose_channel
+
+        choose_channel(
+            self.app,
+            title="选择写作与翻译的评分方式",
+            description=message,
+            tele_caption="落评分任务 → 自动唤醒 TeleAgent（触发语已预填剪贴板，粘贴发送即可）；评分结果写回后自动合并到成绩单（本轮暂计 0 分）。",
+            ai_caption="用已配置的 AI 按 15 分制在本机评分并折算，交卷后十几秒出总评；个别题评分失败会自动转 TeleAgent 补评。",
+            on_teleagent=lambda: do_submit("bridge"),
+            on_ai=lambda: do_submit("ai"),
+        )
+
+    def _submit(self, completed_by: str, *, mode: str = "auto") -> None:
         if not self.session or self._submitting:
             return
         self._submitting = True
         self._alive = False
-        self.app.page.run_task(self._submit_async, completed_by)
+        self.app.page.run_task(self._submit_async, completed_by, mode)
 
     async def _none_result(self):
         return None
 
-    async def _submit_async(self, completed_by: str) -> None:
+    async def _submit_async(self, completed_by: str, mode: str = "auto") -> None:
+        """mode（v1.4.0 用户在通道选择框中选定）：
+        * "ai"    外部配置 AI 评分（失败单题自动转桥兑底）；
+        * "bridge" TeleAgent 桥评分，主观题本轮暂计 0 分；
+        * "auto"  超时自动交卷/无主观题：AI 可用则 AI，否则直接落桥。
+        """
         if not self.session or not self.paper:
             return
         self._save(touch_ui=False)
+        use_ai = self.app.ai.available and mode != "bridge"
+        dialog_title = "AI 阅卷中" if use_ai else "评分任务已转交 TeleAgent"
+        dialog_note = (
+            "写作与翻译由已选择的通道评分；客观题即时计分。"
+        )
         status = ft.Text("正在交卷…", size=12, color=INK)
         bar = progress_track(0.15, height=7, color=TEAL)
         dialog = ft.AlertDialog(
             modal=True,
-            bgcolor=ft.Colors.with_opacity(0.98, WHITE),
+            bgcolor=DIALOG_BG,
             shape=ft.RoundedRectangleBorder(radius=24),
             title=ft.Row(
                 [
-                    icon_box(ft.Icons.AUTO_AWESOME_ROUNDED, color=INDIGO, bg=INDIGO_LIGHT, size=36, icon_size=17, radius=11),
-                    ft.Text("AI 阅卷中", size=18, weight=ft.FontWeight.W_700, color=INK),
+                    icon_box(ft.Icons.INFO_OUTLINE_ROUNDED, color=INDIGO, bg=INDIGO_LIGHT, size=36, icon_size=17, radius=11),
+                    ft.Text(dialog_title, size=18, weight=ft.FontWeight.W_700, color=INK),
                 ],
                 spacing=10,
             ),
@@ -1686,11 +1835,7 @@ class PaperExamView:
                     [
                         status,
                         bar,
-                        ft.Text(
-                            "写作与翻译由 AI 按 15 分制评分并折算；客观题即时计分。",
-                            size=10,
-                            color=FAINT,
-                        ),
+                        ft.Text(dialog_note, size=11, color=FAINT),
                     ],
                     spacing=12,
                 ),
@@ -1710,20 +1855,42 @@ class PaperExamView:
         writing_prompt = self.paper.get("writing", {}).get("prompt", "")
         translation_prompt = self.paper.get("translation", {}).get("prompt", "")
         ai_error = ""
-        if (
-            not self.app.ai.available
-            and (
-                (text.get("writing") or "").strip()
-                or (text.get("translation") or "").strip()
-            )
-        ):
-            ai_error = "AI 尚未配置，写作/翻译暂按 0 分记录；可在 AI 设置中配置后重新考试。 "
+        bridge_task: dict[str, Any] | None = None
+        has_subjective = bool(
+            (text.get("writing") or "").strip()
+            or (text.get("translation") or "").strip()
+        )
+        if has_subjective and not use_ai:
+            # 用户选 TeleAgent 评分（mode=bridge），或超时自动交卷且 AI 未配置：
+            # 写 TeleAgent 桥接评分任务，技能侧按 15 分制评分后回填。
+            try:
+                bridge_task = write_score_task(
+                    self.store.path.parent,
+                    level=self.session.get("level", "CET-4"),
+                    paper_id=self.paper.get("paper", {}).get("id", ""),
+                    paper_title=self.paper.get("paper", {}).get("title", ""),
+                    writing_prompt=writing_prompt,
+                    writing_answer=text.get("writing", ""),
+                    word_limit=self.paper.get("writing", {}).get("word_limit", [120, 180]),
+                    translation_prompt=translation_prompt,
+                    translation_answer=text.get("translation", ""),
+                    translation_reference=self.paper.get("translation", {}).get("reference_answer", ""),
+                )
+                wake_teleagent(self.store.path.parent, kind="score")
+                ai_error = (
+                    ("已按选择转 TeleAgent 评分：任务已落盘并唤醒客户端（粘贴触发语发送即评），评分后自动合并到本页。"
+                     if mode == "bridge" else
+                     "AI 未配置：写作/翻译已生成 TeleAgent 评分任务（已自动唤醒 TeleAgent，评分后自动合并到本页）。")
+                    + "本轮暂计 0 分。"
+                )
+            except Exception as exc:
+                ai_error = f"桥接任务写入失败：{exc}；写作/翻译暂计 0 分。"
         writing_result: dict[str, Any] | None = None
         translation_result: dict[str, Any] | None = None
         try:
             progress("客观题计分…", 0.25)
             tasks = []
-            if (text.get("writing") or "").strip() and self.app.ai.available:
+            if (text.get("writing") or "").strip() and use_ai:
                 tasks.append(
                     self.app.ai.score_writing(
                         prompt=writing_prompt,
@@ -1734,7 +1901,7 @@ class PaperExamView:
                 )
             else:
                 tasks.append(self._none_result())
-            if (text.get("translation") or "").strip() and self.app.ai.available:
+            if (text.get("translation") or "").strip() and use_ai:
                 tasks.append(
                     self.app.ai.score_translation(
                         prompt=translation_prompt,
@@ -1755,6 +1922,32 @@ class PaperExamView:
                 ai_error += f"翻译评分失败：{results[1]} "
             else:
                 translation_result = results[1]
+            # AI 评分失败兜底：任一主观题评分失败且尚未落桥时，转 TeleAgent 桥接评分。
+            if (
+                bridge_task is None
+                and (isinstance(results[0], Exception) or isinstance(results[1], Exception))
+                and ((text.get("writing") or "").strip() or (text.get("translation") or "").strip())
+            ):
+                try:
+                    bridge_task = write_score_task(
+                        self.store.path.parent,
+                        level=self.session.get("level", "CET-4"),
+                        paper_id=self.paper.get("paper", {}).get("id", ""),
+                        paper_title=self.paper.get("paper", {}).get("title", ""),
+                        writing_prompt=writing_prompt,
+                        writing_answer=text.get("writing", ""),
+                        word_limit=self.paper.get("writing", {}).get("word_limit", [120, 180]),
+                        translation_prompt=translation_prompt,
+                        translation_answer=text.get("translation", ""),
+                        translation_reference=self.paper.get("translation", {}).get("reference_answer", ""),
+                    )
+                    wake_teleagent(self.store.path.parent, kind="score")
+                    ai_error += (
+                        "AI 评分失败已转 TeleAgent 桥接评分（已自动唤醒 TeleAgent，评分后自动合并到本页）。"
+                        "本轮暂计 0 分。"
+                    )
+                except Exception as exc:
+                    ai_error += f"桥接任务写入失败：{exc} "
             if writing_result is None:
                 writing_result = {
                     "kind": "writing", "score_15": 0, "score_106": 0,
@@ -1778,6 +1971,14 @@ class PaperExamView:
             )
             if ai_error:
                 record["ai_scoring_error"] = ai_error.strip()
+            if bridge_task:
+                record["bridge_task_id"] = bridge_task["task_id"]
+                record["bridge_pending"] = True
+                self.store.update_history_record(record["id"], {
+                    "bridge_task_id": bridge_task["task_id"],
+                    "bridge_pending": True,
+                    "ai_scoring_error": ai_error.strip(),
+                })
             self.session = None
             self.app.last_result = record
             try:
@@ -1791,8 +1992,21 @@ class PaperExamView:
                 except Exception:
                     pass
             self.app.navigate("result", record=record)
+            if bridge_task is not None:
+                # 评分转桥后自动轮询 done 目录：TeleAgent 写回即合并刷新，全无需人工
+                try:
+                    self.app.page.run_task(
+                        self._watch_score_done, record["id"], bridge_task["task_id"]
+                    )
+                except Exception:
+                    traceback.print_exc()
             if completed_by == "timeout":
                 self.app.notify("考试时间到，系统已自动交卷。", "warning")
+            elif bridge_task is not None:
+                self.app.notify(
+                    "交卷成功，主观题已转 TeleAgent：已自动唤醒（切过去 Ctrl+V 回车即评），评完自动合并。",
+                    "info",
+                )
             else:
                 self.app.notify("交卷成功，AI 评分完成。", "success")
         except Exception as exc:
@@ -1804,6 +2018,44 @@ class PaperExamView:
             self._submitting = False
             self._alive = True
             self.app.notify(f"交卷失败：{exc}。答题记录仍保存在本地。", "error")
+
+    async def _watch_score_done(self, record_id: str, task_id: str) -> None:
+        """交卷转桥后每 30 秒检查 done 目录：TeleAgent 写回评分即自动合并并刷新结果页。"""
+        from ..skill_bridge import DONE, bridge_dir, merge_done_scores
+
+        data_dir = self.store.path.parent
+        done_path = bridge_dir(data_dir) / DONE / (task_id + ".json")
+        for _attempt in range(1, 241):  # 最多持续约 2 小时
+            await asyncio.sleep(30)
+            if not done_path.is_file():
+                if not done_path.parent.parent.exists():
+                    return  # 数据目录被移除等异常：退出轮询
+                continue
+            try:
+                _merged, updated = merge_done_scores(self.store, data_dir)
+            except Exception:
+                traceback.print_exc()
+                return
+            record = next((r for r in updated if r.get("id") == record_id), None)
+            if record is None:
+                return  # 评分未落到本条记录：交给结果页「合并」按钮兜底
+            self.app.last_result = record
+            view = getattr(self.app, "current_view", None)
+            showing_this = (
+                getattr(self.app, "route", "") == "result"
+                and view is not None
+                and getattr(view, "record", None) is not None
+                and view.record.get("id") == record_id
+            )
+            try:
+                if showing_this:
+                    self.app.notify("TeleAgent 评分已自动合并。", "success")
+                    self.app.navigate("result", record=record)
+                else:
+                    self.app.notify("TeleAgent 评分已自动合并，到「历史成绩」可查看。", "success")
+            except Exception:
+                traceback.print_exc()
+            return
 
     # ------------------------------------------------------------------- exit
     def _confirm_exit(self) -> None:

@@ -47,6 +47,7 @@ from ..theme import (
     pill,
     progress_track,
     text_action,
+    SURFACE,
 )
 from ..utils import fmt_clock, now_iso
 from .qcomponents import (
@@ -149,7 +150,7 @@ class ExamView:
                     spacing=12,
                     horizontal_alignment=ft.CrossAxisAlignment.CENTER,
                 ),
-                padding=30,
+                padding=22,
                 width=360,
             ),
         )
@@ -179,7 +180,7 @@ class ExamView:
                     ft.Row(
                         [
                             pill("FULL MOCK", icon=ft.Icons.TIMER_ROUNDED, bg=INDIGO_LIGHT, fg=INDIGO),
-                            pill("本地自动保存", icon=ft.Icons.SAVE_ROUNDED, bg="#EDF5F1", fg=SUCCESS, size=10),
+                            pill("本地自动保存", icon=ft.Icons.SAVE_ROUNDED, bg="#EDF5F1", fg=SUCCESS, size=11),
                         ],
                         spacing=8,
                     ),
@@ -241,16 +242,16 @@ class ExamView:
                             ft.Icon(ft.Icons.INFO_OUTLINE_ROUNDED, size=14, color=FAINT),
                             ft.Text(
                                 "点击开始后计时立即生效；超时将自动强制交卷。",
-                                size=10.5,
+                                size=11.5,
                                 color=FAINT,
                             ),
                         ],
                         spacing=6,
                     ),
                 ],
-                spacing=18,
+                spacing=12,
             ),
-            padding=28,
+            padding=20,
             col={"xs": 12, "lg": 8},
         )
         rules = glass_card(
@@ -295,7 +296,7 @@ class ExamView:
                 ],
                 spacing=13,
             ),
-            padding=22,
+            padding=16,
             col={"xs": 12, "lg": 4},
         )
         return ft.Column(
@@ -305,7 +306,7 @@ class ExamView:
                 ft.Row(
                     [
                         ft.Icon(ft.Icons.SHIELD_ROUNDED, size=13, color=FAINT),
-                        ft.Text("无需联网 · 无后端 · 本机 JSON 存储", size=10.5, color=FAINT),
+                        ft.Text("无需联网 · 无后端 · 本机 JSON 存储", size=11.5, color=FAINT),
                     ],
                     spacing=6,
                     alignment=ft.MainAxisAlignment.CENTER,
@@ -319,13 +320,13 @@ class ExamView:
             content=ft.Column(
                 [
                     ft.Text(value, size=23, weight=ft.FontWeight.W_700, color=INK, no_wrap=True),
-                    ft.Text(label, size=10.5, color=TEAL_DARK, weight=ft.FontWeight.W_600),
-                    ft.Text(detail, size=9.5, color=FAINT, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
+                    ft.Text(label, size=11.5, color=TEAL_DARK, weight=ft.FontWeight.W_600),
+                    ft.Text(detail, size=11.5, color=FAINT, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
                 ],
                 spacing=1,
             ),
             padding=ft.Padding.symmetric(horizontal=12, vertical=10),
-            bgcolor=ft.Colors.with_opacity(0.46, WHITE),
+            bgcolor=ft.Colors.with_opacity(0.46, SURFACE),
             border=ft.Border.all(1, LINE_SOFT),
             border_radius=13,
             expand=True,
@@ -349,12 +350,12 @@ class ExamView:
                         vertical_alignment=ft.CrossAxisAlignment.CENTER,
                     ),
                     ft.Text(subtitle, size=11, color=INK_SOFT if selected else MUTED),
-                    ft.Text(note, size=9.5, color=FAINT),
+                    ft.Text(note, size=11.5, color=FAINT),
                 ],
                 spacing=3,
             ),
             padding=14,
-            bgcolor=ft.Colors.with_opacity(0.82, TEAL_LIGHT) if selected else ft.Colors.with_opacity(0.42, WHITE),
+            bgcolor=ft.Colors.with_opacity(0.82, TEAL_LIGHT) if selected else ft.Colors.with_opacity(0.42, SURFACE),
             border=ft.Border.all(1.4 if selected else 1, TEAL if selected else LINE),
             border_radius=16,
             expand=True,
@@ -371,12 +372,12 @@ class ExamView:
                     border_radius=8,
                     bgcolor=TEAL_LIGHT,
                     alignment=ft.Alignment(0, 0),
-                    content=ft.Text(number, size=9.5, weight=ft.FontWeight.W_700, color=TEAL_DARK),
+                    content=ft.Text(number, size=11.5, weight=ft.FontWeight.W_700, color=TEAL_DARK),
                 ),
                 ft.Column(
                     [
                         ft.Text(title, size=12, weight=ft.FontWeight.W_700, color=INK),
-                        ft.Text(detail, size=10.5, color=MUTED, style=ft.TextStyle(height=1.45)),
+                        ft.Text(detail, size=11.5, color=MUTED, style=ft.TextStyle(height=1.45)),
                     ],
                     spacing=1,
                     expand=True,
@@ -411,7 +412,7 @@ class ExamView:
         header = self._header()
         self._question_host = ft.Container(content=self._question_content())
         self._sidebar_host = ft.Container(content=self._sidebar_content())
-        question_card = glass_card(self._question_host, padding=22, col={"xs": 12, "lg": 9})
+        question_card = glass_card(self._question_host, padding=16, col={"xs": 12, "lg": 9})
         sidebar_card = glass_card(self._sidebar_host, padding=18, col={"xs": 12, "lg": 3}, fill=0.62)
         body_column = ft.Column(
             [
@@ -467,7 +468,7 @@ class ExamView:
         answered_now = sum(1 for value in self.answers.values() if value)
         self._saved_label = ft.Text(
             f"{answered_now}/{len(self.exam_questions)} · 自动保存",
-            size=9.5,
+            size=11.5,
             color=FAINT,
             max_lines=1,
             overflow=ft.TextOverflow.ELLIPSIS,
@@ -517,7 +518,7 @@ class ExamView:
             width=34,
             height=34,
             border_radius=10,
-            bgcolor=ft.Colors.with_opacity(0.55, WHITE),
+            bgcolor=ft.Colors.with_opacity(0.55, SURFACE),
             border=ft.Border.all(1, LINE_SOFT),
             alignment=ft.Alignment(0, 0),
             content=ft.Icon(icon, size=17, color=INK_SOFT),
@@ -538,6 +539,7 @@ class ExamView:
                     text,
                     selected=chr(65 + i) in answer,
                     on_click=self._choose,
+                    on_select=lambda t, n=number: self.app.translate_selection(t, source=f"考试第 {n} 题选项"),
                 )
                 for i, text in enumerate(q.get("options", []))
             ],
@@ -549,13 +551,19 @@ class ExamView:
             [
                 question_meta_line(q, number, total, marked=q["id"] in self._marked()),
                 divider(),
-                material_block(q),
-                question_prompt(q),
+                material_block(
+                    q,
+                    on_select=lambda t, n=number: self.app.translate_selection(t, source=f"考试第 {n} 题材料"),
+                ),
+                question_prompt(
+                    q,
+                    on_select=lambda t, n=number: self.app.translate_selection(t, source=f"考试第 {n} 题"),
+                ),
                 ft.Text(
                     "多选题：可选择多个选项，答案全部选对才计分。"
                     if q.get("type") == "multiple"
                     else "请选择一个最符合题意的选项。",
-                    size=10.5,
+                    size=11.5,
                     color=FAINT,
                 ),
                 options,
@@ -691,7 +699,7 @@ class ExamView:
                     [
                         ft.Text("答题卡", size=16, weight=ft.FontWeight.W_700, color=INK),
                         ft.Container(expand=True),
-                        pill(f"{answered}/{total}", bg=TEAL_LIGHT, fg=TEAL_DARK, size=10),
+                        pill(f"{answered}/{total}", bg=TEAL_LIGHT, fg=TEAL_DARK, size=11),
                     ],
                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
                 ),
@@ -699,7 +707,7 @@ class ExamView:
                     [
                         legend,
                         ft.Container(expand=True),
-                        ft.Text(f"{marked_count} 个标记", size=9.5, color=FAINT, no_wrap=True),
+                        ft.Text(f"{marked_count} 个标记", size=11.5, color=FAINT, no_wrap=True),
                     ],
                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
                 ),
@@ -716,7 +724,7 @@ class ExamView:
                             size=11,
                         ),
                         ft.Container(expand=True),
-                        ft.Text(f"第 {self.index + 1} 题", size=10, color=FAINT, no_wrap=True),
+                        ft.Text(f"第 {self.index + 1} 题", size=11, color=FAINT, no_wrap=True),
                     ],
                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
                 ),
@@ -729,7 +737,7 @@ class ExamView:
                 ),
                 ft.Text(
                     "答题进度自动保存至本地",
-                    size=9.5,
+                    size=11.5,
                     color=FAINT,
                     text_align=ft.TextAlign.CENTER,
                 ),
@@ -741,7 +749,7 @@ class ExamView:
         return ft.Row(
             [
                 ft.Container(width=8, height=8, border_radius=3, bgcolor=color),
-                ft.Text(label, size=9.5, color=MUTED, no_wrap=True),
+                ft.Text(label, size=11.5, color=MUTED, no_wrap=True),
             ],
             spacing=4,
             tight=True,
@@ -766,11 +774,11 @@ class ExamView:
                     fg = WHITE
                     border = ft.Border.all(1.5, TEAL_DARK)
                 elif answered:
-                    bg = "#D8ECE7"
+                    bg = TEAL_LIGHT
                     fg = TEAL_DARK
                     border = ft.Border.all(1, "#B8DCD4")
                 else:
-                    bg = ft.Colors.with_opacity(0.46, WHITE)
+                    bg = ft.Colors.with_opacity(0.46, SURFACE)
                     fg = MUTED
                     border = ft.Border.all(1, LINE_SOFT)
                 dot = (
@@ -801,7 +809,7 @@ class ExamView:
                                     alignment=ft.Alignment(0, 0),
                                     content=ft.Text(
                                         str(num),
-                                        size=10.5,
+                                        size=11.5,
                                         color=fg,
                                         weight=ft.FontWeight.W_700 if (answered or is_current) else ft.FontWeight.W_500,
                                         no_wrap=True,
@@ -821,12 +829,12 @@ class ExamView:
                             [
                                 ft.Text(
                                     section_cn(category),
-                                    size=10,
+                                    size=11,
                                     weight=ft.FontWeight.W_700,
                                     color=INK_SOFT,
                                 ),
                                 ft.Container(expand=True),
-                                ft.Text(f"{len(group)} 题", size=9, color=FAINT, no_wrap=True),
+                                ft.Text(f"{len(group)} 题", size=11, color=FAINT, no_wrap=True),
                             ],
                             vertical_alignment=ft.CrossAxisAlignment.CENTER,
                         ),

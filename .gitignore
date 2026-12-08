@@ -20,6 +20,9 @@ dist/
 *.7z
 *.tar.gz
 
+# Local agent scratch (ledger / review packages)
+.superpowers/
+
 # Secrets and local AI configuration
 .env
 .env.*
@@ -57,3 +60,10 @@ desktop.ini
 *.png
 !assets/app_icon.png
 !docs/*.png
+
+# Rules-engine CLI intermediates
+.temp/
+
+# Local source snapshot / bundled ASR model
+cet/
+models/
