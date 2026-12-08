@@ -20,7 +20,7 @@ classifiers = [
     "Topic :: Education",
 ]
 dependencies = [
-    "flet==1.0.5",
+    "flet==1.1.4",
     "flet-audio==1.0.5",
     "pypdf==6.21.4",
     "pillow>=11.0",
