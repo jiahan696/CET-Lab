@@ -40,6 +40,7 @@ from ..theme import (
     pill,
     progress_track,
     text_action,
+    SURFACE,
 )
 from ..utils import percent
 from .qcomponents import (
@@ -212,10 +213,10 @@ class PracticeView:
                     category_tabs,
                     ft.Row(
                         [
-                            ft.Text("难度范围", size=10, color=FAINT),
+                            ft.Text("难度范围", size=11, color=FAINT),
                             level_tabs,
                             ft.Container(expand=True),
-                            ft.Text(f"{len(self.queue)} 道题可练", size=10.5, color=FAINT, no_wrap=True),
+                            ft.Text(f"{len(self.queue)} 道题可练", size=11.5, color=FAINT, no_wrap=True),
                         ],
                         spacing=10,
                         vertical_alignment=ft.CrossAxisAlignment.CENTER,
@@ -245,7 +246,7 @@ class PracticeView:
                     ft.Container(expand=True),
                     ft.Text(
                         str(sum(1 for q in self.app.questions if q.get("category") == category)),
-                        size=9.5,
+                        size=11.5,
                         color="#D9F0EC" if active else FAINT,
                         no_wrap=True,
                     ),
@@ -254,8 +255,8 @@ class PracticeView:
                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
             ),
             padding=ft.Padding.symmetric(horizontal=14, vertical=11),
-            bgcolor=meta["color"] if active else ft.Colors.with_opacity(0.44, WHITE),
-            border=ft.Border.all(1, ft.Colors.with_opacity(0.55, WHITE)) if active else ft.Border.all(1, LINE_SOFT),
+            bgcolor=meta["color"] if active else ft.Colors.with_opacity(0.44, SURFACE),
+            border=ft.Border.all(1, ft.Colors.with_opacity(0.55, SURFACE)) if active else ft.Border.all(1, LINE_SOFT),
             border_radius=13,
             expand=True,
             on_click=lambda _e, c=category: self._switch_category(c),
@@ -268,13 +269,13 @@ class PracticeView:
         return ft.Container(
             content=ft.Text(
                 label,
-                size=10.5,
+                size=11.5,
                 color=WHITE if active else MUTED,
                 weight=ft.FontWeight.W_600,
                 no_wrap=True,
             ),
             padding=ft.Padding.symmetric(horizontal=10, vertical=6),
-            bgcolor=TEAL if active else ft.Colors.with_opacity(0.4, WHITE),
+            bgcolor=TEAL if active else ft.Colors.with_opacity(0.4, SURFACE),
             border_radius=999,
             on_click=lambda _e, lv=level: self._switch_level(lv),
             ink=True,
@@ -321,6 +322,9 @@ class PracticeView:
                     on_click=self._choose,
                     status=status,
                     disabled=self.revealed,
+                    on_select=lambda t: self.app.translate_selection(
+                        t, source=f"{CATEGORY_LABELS.get(self.category, self.category)}练习选项"
+                    ),
                 )
             )
         meta = CATEGORY_META[self.category]
@@ -335,7 +339,7 @@ class PracticeView:
                                     ft.Text(meta["title"], size=14, weight=ft.FontWeight.W_700, color=INK),
                                     ft.Text(
                                         f"{q.get('level')} · {q.get('difficulty', '进阶')}",
-                                        size=9.5,
+                                        size=11.5,
                                         color=FAINT,
                                     ),
                                 ],
@@ -347,7 +351,7 @@ class PracticeView:
                     ft.Container(expand=True),
                     ft.Text(
                         f"{self.index + 1:02d} / {len(self.queue):02d}",
-                        size=10,
+                        size=11,
                         color=FAINT,
                         no_wrap=True,
                     ),
@@ -367,10 +371,15 @@ class PracticeView:
                     text, source=f"{CATEGORY_LABELS.get(self.category, self.category)}练习"
                 ),
             ),
-            question_prompt(q),
+            question_prompt(
+                q,
+                on_select=lambda t: self.app.translate_selection(
+                    t, source=f"{CATEGORY_LABELS.get(self.category, self.category)}练习题目"
+                ),
+            ),
             ft.Text(
                 "多选题：选出所有正确答案。" if q.get("type") == "multiple" else "请选择一个最符合题意的选项。",
-                size=10.5,
+                size=11.5,
                 color=FAINT,
             ),
             ft.Column(options, spacing=8, horizontal_alignment=ft.CrossAxisAlignment.STRETCH),
@@ -427,7 +436,7 @@ class PracticeView:
             )
         return glass_card(
             ft.Column(content_controls, spacing=13),
-            padding=22,
+            padding=16,
             col={"xs": 12, "lg": 8},
         )
 
@@ -451,7 +460,7 @@ class PracticeView:
                                 f"已做 {self.round_attempts} 题",
                                 bg=meta["tint"],
                                 fg=meta["color"],
-                                size=10,
+                                size=11,
                             ),
                         ],
                         vertical_alignment=ft.CrossAxisAlignment.CENTER,
@@ -471,7 +480,7 @@ class PracticeView:
                                         ft.Container(expand=True),
                                         ft.Column(
                                             [
-                                                ft.Text(f"累计 {attempts} 题", size=10, color=FAINT),
+                                                ft.Text(f"累计 {attempts} 题", size=11, color=FAINT),
                                                 ft.Text(f"正确率 {rate:.0f}%", size=11, color=INK_SOFT, weight=ft.FontWeight.W_600),
                                             ],
                                             spacing=1,
@@ -481,12 +490,12 @@ class PracticeView:
                                     vertical_alignment=ft.CrossAxisAlignment.END,
                                 ),
                                 progress_track((correct_in_round / max(1, self.round_attempts)) if self.round_attempts else 0, height=6, color=meta["color"]),
-                                ft.Text("本轮正确率", size=9.5, color=FAINT),
+                                ft.Text("本轮正确率", size=11.5, color=FAINT),
                             ],
                             spacing=7,
                         ),
                         padding=14,
-                        bgcolor=ft.Colors.with_opacity(0.44, WHITE),
+                        bgcolor=ft.Colors.with_opacity(0.44, SURFACE),
                         border=ft.Border.all(1, LINE_SOFT),
                         border_radius=15,
                     ),
@@ -497,7 +506,7 @@ class PracticeView:
                             ft.Column(
                                 [
                                     ft.Text(f"{stats['wrong_count']} 道错题", size=13, weight=ft.FontWeight.W_700, color=INK),
-                                    ft.Text("做错的题会自动收录", size=9.5, color=FAINT),
+                                    ft.Text("做错的题会自动收录", size=11.5, color=FAINT),
                                 ],
                                 spacing=0,
                                 expand=True,
@@ -506,7 +515,7 @@ class PracticeView:
                                 "去复习",
                                 lambda: self.app.navigate("wrongbook"),
                                 icon=ft.Icons.ARROW_FORWARD_ROUNDED,
-                                size=10.5,
+                                size=11.5,
                             ),
                         ],
                         vertical_alignment=ft.CrossAxisAlignment.CENTER,
@@ -518,7 +527,7 @@ class PracticeView:
                             icon_box(ft.Icons.LIGHTBULB_ROUNDED, color=WARNING, bg=SAND, size=32, icon_size=15, radius=10),
                             ft.Text(
                                 meta["tip"],
-                                size=10.5,
+                                size=11.5,
                                 color=INK_SOFT,
                                 style=ft.TextStyle(height=1.55),
                                 expand=True,
@@ -530,10 +539,10 @@ class PracticeView:
                     frosted_panel(
                         ft.Row(
                             [
-                                ft.Icon(ft.Icons.AUTO_AWESOME_ROUNDED, size=15, color=INDIGO),
+                                ft.Icon(ft.Icons.INFO_OUTLINE_ROUNDED, size=15, color=INDIGO),
                                 ft.Text(
                                     "AI 深度讲解接口已预留",
-                                    size=10,
+                                    size=11,
                                     color=INDIGO,
                                     weight=ft.FontWeight.W_600,
                                 ),
@@ -591,7 +600,7 @@ class PracticeView:
                         spacing=13,
                         horizontal_alignment=ft.CrossAxisAlignment.CENTER,
                     ),
-                    padding=30,
+                    padding=22,
                     alignment=ft.Alignment(0, 0),
                     expand=True,
                 )

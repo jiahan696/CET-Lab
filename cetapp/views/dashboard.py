@@ -41,6 +41,7 @@ from ..theme import (
     pill,
     progress_track,
     text_action,
+    SURFACE,
 )
 from ..utils import fmt_clock, fmt_score, full_date, percent, short_date
 
@@ -57,28 +58,28 @@ def _feature_card(
     on_click,
     tag: str | None = None,
 ) -> ft.Container:
-    top_controls: list[ft.Control] = [icon_box(icon, color=accent, bg=tint, size=46)]
-    top_controls.append(ft.Container(expand=True))
+    # The old card carried a colour tile, a tag pill and an arrow, leaving a
+    # large empty middle. Keep the information, drop the decorative glyphs.
+    top: list[ft.Control] = []
     if tag:
-        top_controls.append(pill(tag, bg=tint, fg=accent, size=11))
-    top_controls.append(ft.Icon(ft.Icons.ARROW_OUTWARD_ROUNDED, size=17, color=FAINT))
+        top.append(ft.Text(tag, size=11.5, color=accent, weight=ft.FontWeight.W_600))
+    top.append(ft.Container(expand=True))
+    top.append(ft.Icon(ft.Icons.CHEVRON_RIGHT_ROUNDED, size=15, color=FAINT))
     return glass_card(
         ft.Column(
             [
-                ft.Row(top_controls, vertical_alignment=ft.CrossAxisAlignment.CENTER, spacing=8),
+                ft.Row(top, vertical_alignment=ft.CrossAxisAlignment.CENTER, spacing=8),
                 ft.Column(
                     [
-                        ft.Text(title, size=17, weight=ft.FontWeight.W_700, color=INK),
+                        ft.Text(title, size=16.5, weight=ft.FontWeight.W_700, color=INK),
                         body(description, size=12.5, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS),
                     ],
-                    spacing=4,
+                    spacing=3,
                 ),
             ],
-            spacing=16,
-            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+            spacing=9,
         ),
-        padding=20,
-        height=168,
+        padding=16,
         on_click=lambda _e: on_click(),
         ink=True,
         col={"xs": 12, "sm": 6, "lg": 3},
@@ -98,23 +99,17 @@ def _stat_card(
             [
                 ft.Row(
                     [
-                        icon_box(icon, color=accent, bg=tint, size=38, icon_size=18, radius=12),
+                        ft.Text(label, size=12, color=MUTED, no_wrap=True),
                         ft.Container(expand=True),
-                        ft.Text(detail, size=10.5, color=FAINT, no_wrap=True),
+                        ft.Text(detail, size=11.5, color=FAINT, no_wrap=True),
                     ],
                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
                 ),
-                ft.Column(
-                    [
-                        ft.Text(value, size=27, weight=ft.FontWeight.W_700, color=INK, no_wrap=True),
-                        ft.Text(label, size=12, color=MUTED, no_wrap=True),
-                    ],
-                    spacing=1,
-                ),
+                ft.Text(value, size=25, weight=ft.FontWeight.W_700, color=INK, no_wrap=True),
             ],
-            spacing=14,
+            spacing=7,
         ),
-        padding=18,
+        padding=15,
         col={"xs": 6, "sm": 6, "md": 3},
     )
 
@@ -135,7 +130,7 @@ class DashboardView:
                 self._lower_grid(),
                 self._footer(),
             ],
-            spacing=18,
+            spacing=14,
         )
 
     # ------------------------------------------------------------------ hero
@@ -144,61 +139,52 @@ class DashboardView:
         hero = glass_card(
             ft.Column(
                 [
-                    ft.Row(
-                        [
-                            pill("CET-4 / CET-6", icon=ft.Icons.SCHOOL_ROUNDED, bg=TEAL_LIGHT, fg=TEAL_DARK),
-                            pill("内置题库 + 试卷导入", bg=INDIGO_LIGHT, fg=INDIGO),
-                            pill("LOCAL ONLY", icon=ft.Icons.WIFI_OFF_ROUNDED, bg="#EFF4F1", fg=SUCCESS, size=10),
-                        ],
-                        spacing=8,
-                        wrap=True,
-                        run_spacing=8,
+                    ft.Text(
+                        "CET-4 · CET-6    LOCAL ONLY",
+                        size=11.5,
+                        color=MUTED,
+                        weight=ft.FontWeight.W_600,
+                        no_wrap=True,
                     ),
                     ft.Column(
                         [
                             eyebrow("LIQUID GLASS EXAM STUDIO"),
-                            heading("把每一次练习，\n都当成走进考场。", size=34),
+                            heading("把每一次练习，\n都当成走进考场。", size=30),
                             body(
                                 "全真计时、自动保存、AI 阅卷。内置 45 道专项题，也可导入完整真题："
                                 "写作、听力音频、左文右题阅读、全文翻译，一套流程练到考场手感。",
-                                size=13.5,
+                                size=13,
                                 max_lines=3,
                             ),
                         ],
-                        spacing=10,
+                        spacing=7,
                     ),
                     ft.Row(
                         [
                             action_button(
                                 "开始全真模考",
-                                icon=ft.Icons.PLAY_ARROW_ROUNDED,
                                 on_click=lambda: self.app.navigate("exam"),
                             ),
                             action_button(
                                 "专项刷题",
-                                icon=ft.Icons.EDIT_NOTE_ROUNDED,
                                 variant="secondary",
                                 on_click=lambda: self.app.navigate("practice"),
                             ),
                         ],
-                        spacing=10,
-                        wrap=True,
-                        run_spacing=10,
-                    ),
-                    ft.Row(
-                        [
-                            self._micro_info(ft.Icons.TIMER_ROUNDED, "125 / 130 分钟"),
-                            self._micro_info(ft.Icons.SAVE_ROUNDED, "实时自动保存"),
-                            self._micro_info(ft.Icons.FACT_CHECK_ROUNDED, "交卷即出分"),
-                        ],
-                        spacing=18,
+                        spacing=8,
                         wrap=True,
                         run_spacing=8,
                     ),
+                    ft.Text(
+                        "125 / 130 分钟  ·  实时自动保存  ·  交卷即出分",
+                        size=11.5,
+                        color=FAINT,
+                        no_wrap=True,
+                    ),
                 ],
-                spacing=20,
+                spacing=14,
             ),
-            padding=28,
+            padding=16,
             col={"xs": 12, "lg": 8},
         )
         return ft.ResponsiveRow(
@@ -245,7 +231,7 @@ class DashboardView:
                                 ),
                                 ft.Text(
                                     f"{paper_title or active.get('level', 'CET-4')} · 已答 {answered}/{total} 题",
-                                    size=10.5,
+                                    size=11.5,
                                     color=MUTED,
                                     max_lines=1,
                                     overflow=ft.TextOverflow.ELLIPSIS,
@@ -255,7 +241,7 @@ class DashboardView:
                         ),
                         padding=18,
                         border_radius=18,
-                        bgcolor=ft.Colors.with_opacity(0.46, WHITE),
+                        bgcolor=ft.Colors.with_opacity(0.46, SURFACE),
                         border=ft.Border.all(1, LINE_SOFT),
                     ),
                     progress_track(answered / max(1, total), color=TEAL),
@@ -277,9 +263,9 @@ class DashboardView:
             delta = score - float(previous.get("score", 0)) if previous and last else 0.0
             ring = ft.ProgressRing(
                 value=max(0.0, min(1.0, score / 710.0)),
-                width=136,
-                height=136,
-                stroke_width=9,
+                width=108,
+                height=108,
+                stroke_width=8,
                 color=TEAL,
                 bgcolor="#E5EEF3",
             )
@@ -287,35 +273,37 @@ class DashboardView:
                 [
                     ring,
                     ft.Container(
-                        width=136,
-                        height=136,
+                        width=108,
+                        height=108,
                         alignment=ft.Alignment(0, 0),
                         content=ft.Column(
                             [
-                                ft.Text("上次总分", size=10.5, color=FAINT),
+                                ft.Text("上次总分", size=11.5, color=FAINT),
                                 ft.Text(
                                     fmt_score(score) if last else "—",
-                                    size=32,
+                                    size=26,
                                     weight=ft.FontWeight.W_700,
                                     color=INK,
                                     no_wrap=True,
                                 ),
-                                ft.Text("/ 710", size=10.5, color=FAINT),
+                                ft.Text("/ 710", size=11, color=FAINT),
                             ],
                             spacing=0,
+                            alignment=ft.MainAxisAlignment.CENTER,
+                            tight=True,
                             horizontal_alignment=ft.CrossAxisAlignment.CENTER,
                         ),
                     ),
                 ],
-                width=136,
-                height=136,
+                width=108,
+                height=108,
             )
             if last:
                 summary = ft.Column(
                     [
                         ft.Row(
                             [
-                                pill(last.get("level", "CET-4"), bg=SKY, fg=INK_SOFT, size=10),
+                                pill(last.get("level", "CET-4"), bg=SKY, fg=INK_SOFT, size=11),
                                 ft.Text(short_date(last.get("completed_at", "")), size=11, color=FAINT),
                             ],
                             spacing=8,
@@ -352,7 +340,7 @@ class DashboardView:
                     ),
                     ft.Row(
                         [gauge, ft.Container(content=summary, expand=True, padding=ft.Padding.only(top=6))],
-                        spacing=18,
+                        spacing=12,
                         vertical_alignment=ft.CrossAxisAlignment.CENTER,
                     ),
                     divider(),
@@ -380,14 +368,14 @@ class DashboardView:
                 ],
                 spacing=14,
             )
-        return glass_card(inner, padding=24, fill=0.64, col={"xs": 12, "lg": 4})
+        return glass_card(inner, padding=18, fill=0.64, col={"xs": 12, "lg": 4})
 
     def _panel_header(self, title: str, subtitle: str) -> ft.Control:
         return ft.Row(
             [
-                ft.Text(title, size=16, weight=ft.FontWeight.W_700, color=INK),
+                ft.Text(title, size=15, weight=ft.FontWeight.W_700, color=INK),
                 ft.Container(expand=True),
-                ft.Text(subtitle, size=10.5, color=FAINT, no_wrap=True),
+                ft.Text(subtitle, size=11, color=FAINT, no_wrap=True),
             ],
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
         )
@@ -429,8 +417,8 @@ class DashboardView:
                     "PRACTICE",
                 ),
             ],
-            spacing=14,
-            run_spacing=14,
+            spacing=10,
+            run_spacing=10,
         )
 
     def _section_header(self, title: str, subtitle: str) -> ft.Control:
@@ -438,13 +426,13 @@ class DashboardView:
             [
                 ft.Column(
                     [
-                        ft.Text(title, size=21, weight=ft.FontWeight.W_700, color=INK),
+                        ft.Text(title, size=19, weight=ft.FontWeight.W_700, color=INK),
                         body(subtitle, size=12.5),
                     ],
                     spacing=2,
                     expand=True,
                 ),
-                pill("AUTO SAVED", icon=ft.Icons.DONE_ALL_ROUNDED, bg="#EDF5F1", fg=SUCCESS, size=10),
+                ft.Text("自动保存", size=11, color=SUCCESS, no_wrap=True),
             ],
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
         )
@@ -497,7 +485,7 @@ class DashboardView:
     def _lower_grid(self) -> ft.Control:
         recent = self._recent_panel()
         pulse = self._pulse_panel()
-        return ft.ResponsiveRow([recent, pulse], spacing=16, run_spacing=16)
+        return ft.ResponsiveRow([recent, pulse], spacing=12, run_spacing=12)
 
     def _recent_panel(self) -> ft.Control:
         history = self.store.history()[:3]
@@ -548,7 +536,7 @@ class DashboardView:
                 ],
                 spacing=14,
             ),
-            padding=22,
+            padding=16,
             col={"xs": 12, "lg": 7},
         )
 
@@ -565,7 +553,7 @@ class DashboardView:
                         alignment=ft.Alignment(0, 0),
                         content=ft.Column(
                             [
-                                ft.Text(short_date(record.get("completed_at", "")), size=9.5, color=INDIGO),
+                                ft.Text(short_date(record.get("completed_at", "")), size=11.5, color=INDIGO),
                                 ft.Text(record.get("level", "CET-4").replace("CET-", ""), size=13, weight=ft.FontWeight.W_700, color=INK),
                             ],
                             spacing=0,
@@ -577,7 +565,7 @@ class DashboardView:
                             ft.Text(record.get("level", "CET-4") + " 全真模考", size=13, weight=ft.FontWeight.W_600, color=INK),
                             ft.Text(
                                 f"正确率 {percent(record.get('accuracy', 0))} · {full_date(record.get('completed_at', ''))}",
-                                size=10.5,
+                                size=11.5,
                                 color=FAINT,
                                 max_lines=1,
                                 overflow=ft.TextOverflow.ELLIPSIS,
@@ -589,7 +577,7 @@ class DashboardView:
                     ft.Column(
                         [
                             ft.Text(score, size=21, weight=ft.FontWeight.W_700, color=TEAL_DARK, no_wrap=True),
-                            ft.Text("总分", size=9.5, color=FAINT, no_wrap=True),
+                            ft.Text("总分", size=11.5, color=FAINT, no_wrap=True),
                         ],
                         spacing=0,
                         horizontal_alignment=ft.CrossAxisAlignment.END,
@@ -622,12 +610,12 @@ class DashboardView:
                 [
                     ft.Row(
                         [
-                            icon_box(icon, color=color, bg=tint, size=31, icon_size=15, radius=10),
+                            ft.Container(width=6, height=6, border_radius=3, bgcolor=color),
                             ft.Text(CATEGORY_LABELS[category], size=12.5, weight=ft.FontWeight.W_600, color=INK),
                             ft.Container(expand=True),
                             ft.Text(
                                 f"{attempts} 题 · {rate:.0f}%" if attempts else "尚未练习",
-                                size=10.5,
+                                size=11.5,
                                 color=FAINT,
                                 no_wrap=True,
                             ),
@@ -641,7 +629,6 @@ class DashboardView:
         tip = frosted_panel(
             ft.Row(
                 [
-                    icon_box(ft.Icons.LIGHTBULB_ROUNDED, color=WARNING, bg=WARNING_BG, size=38, icon_size=18, radius=12),
                     ft.Column(
                         [
                             ft.Text("今日建议", size=11, weight=ft.FontWeight.W_700, color=WARNING),
@@ -675,7 +662,7 @@ class DashboardView:
                                 spacing=2,
                                 expand=True,
                             ),
-                            pill("LOCAL DATA", bg="#EFF4F1", fg=SUCCESS, size=9.5),
+                            pill("LOCAL DATA", bg="#EFF4F1", fg=SUCCESS, size=11.5),
                         ],
                         vertical_alignment=ft.CrossAxisAlignment.CENTER,
                     ),
@@ -685,14 +672,14 @@ class DashboardView:
                         [
                             ft.Text(
                                 f"数据文件  {self.store.path.name}",
-                                size=9.5,
+                                size=11.5,
                                 color=FAINT,
                                 max_lines=1,
                                 overflow=ft.TextOverflow.ELLIPSIS,
                                 expand=True,
                             ),
                             ft.Container(
-                                content=pill("AI 设置", bg=INDIGO_LIGHT, fg=INDIGO, size=9),
+                                content=pill("AI 设置", bg=INDIGO_LIGHT, fg=INDIGO, size=11),
                                 on_click=lambda _e: self.app.show_ai_settings(),
                                 tooltip="配置 AI API",
                                 ink=True,
@@ -704,15 +691,14 @@ class DashboardView:
                 ],
                 spacing=13,
             ),
-            padding=22,
+            padding=16,
             col={"xs": 12, "lg": 5},
         )
 
     def _footer(self) -> ft.Control:
         return ft.Row(
             [
-                ft.Icon(ft.Icons.SHIELD_ROUNDED, size=13, color=FAINT),
-                ft.Text("无需登录 · 无后端 · 所有答题记录保存在本地 JSON", size=10.5, color=FAINT),
+                ft.Text("无需登录 · 无后端 · 所有答题记录保存在本地 JSON", size=11.5, color=FAINT),
             ],
             spacing=6,
             alignment=ft.MainAxisAlignment.CENTER,

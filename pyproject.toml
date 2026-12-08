@@ -1,6 +1,6 @@
 [project]
 name = "cet-glass-lab"
-version = "1.0.0"
+version = "1.4.1"
 description = "大学英语四六级全真模考系统 · 液态玻璃风格 · 本地 JSON 存储"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -21,9 +21,12 @@ classifiers = [
 ]
 dependencies = [
     "flet==1.0.5",
-    "flet-audio==1.0.5",
+    "flet-audio==1.1.4",
     "pypdf==6.21.4",
     "pillow>=11.0",
+    "faster-whisper==1.2.1",
+    "ctranslate2==4.9.2",
+    "av==19.0.2",
 ]
 
 [tool.setuptools.packages.find]

@@ -37,6 +37,7 @@ from ..theme import (
     icon_box,
     pill,
     progress_track,
+    SURFACE,
 )
 from ..utils import fmt_duration, fmt_score, full_date, percent
 
@@ -76,7 +77,7 @@ class ResultView:
                 ft.Row(
                     [
                         ft.Icon(ft.Icons.SHIELD_ROUNDED, size=13, color=FAINT),
-                        ft.Text("成绩已写入本地历史记录", size=10.5, color=FAINT),
+                        ft.Text("成绩已写入本地历史记录", size=11.5, color=FAINT),
                     ],
                     spacing=6,
                     alignment=ft.MainAxisAlignment.CENTER,
@@ -98,10 +99,9 @@ class ResultView:
                 ),
                 pill(
                     "自动交卷" if self.record.get("completed_by") == "timeout" else "手动交卷",
-                    icon=ft.Icons.TIMER_ROUNDED if self.record.get("completed_by") == "timeout" else ft.Icons.CHECK_CIRCLE_ROUNDED,
                     bg=WARNING_BG if self.record.get("completed_by") == "timeout" else "#EDF5F1",
                     fg=WARNING if self.record.get("completed_by") == "timeout" else SUCCESS,
-                    size=10,
+                    size=11,
                 ),
             ],
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
@@ -114,9 +114,9 @@ class ResultView:
         color = TEAL if passed else WARNING
         ring = ft.ProgressRing(
             value=max(0.0, min(1.0, score / 710.0)),
-            width=176,
-            height=176,
-            stroke_width=10,
+            width=132,
+            height=132,
+            stroke_width=9,
             color=color,
             bgcolor="#E6EEF3",
         )
@@ -124,22 +124,22 @@ class ResultView:
             [
                 ring,
                 ft.Container(
-                    width=176,
-                    height=176,
+                    width=132,
+                    height=132,
                     alignment=ft.Alignment(0, 0),
                     content=ft.Column(
                         [
-                            ft.Text("总分", size=10, color=FAINT),
-                            ft.Text(fmt_score(score), size=45, weight=ft.FontWeight.W_800, color=INK, no_wrap=True),
-                            ft.Text("/ 710", size=10, color=FAINT),
+                            ft.Text("总分", size=11, color=FAINT),
+                            ft.Text(fmt_score(score), size=34, weight=ft.FontWeight.W_800, color=INK, no_wrap=True),
+                            ft.Text("/ 710", size=11, color=FAINT),
                         ],
                         spacing=0,
                         horizontal_alignment=ft.CrossAxisAlignment.CENTER,
                     ),
                 ),
             ],
-            width=176,
-            height=176,
+            width=132,
+            height=132,
         )
         info = ft.Column(
             [
@@ -147,7 +147,6 @@ class ResultView:
                     [
                         pill(
                             "达到 425 分" if passed else "继续加油",
-                            icon=ft.Icons.EMOJI_EVENTS_ROUNDED if passed else ft.Icons.LOCAL_FIRE_DEPARTMENT_ROUNDED,
                             bg=SUCCESS_BG if passed else WARNING_BG,
                             fg=SUCCESS if passed else WARNING,
                         ),
@@ -214,11 +213,11 @@ class ResultView:
                     ),
                     ft.Container(content=info, col={"xs": 12, "md": 8}),
                 ],
-                spacing=18,
-                run_spacing=14,
+                spacing=12,
+                run_spacing=12,
                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
             ),
-            padding=26,
+            padding=20,
             fill=0.68,
         )
 
@@ -229,7 +228,7 @@ class ResultView:
                     ft.Icon(icon, size=14, color=FAINT),
                     ft.Column(
                         [
-                            ft.Text(label, size=9, color=FAINT, no_wrap=True),
+                            ft.Text(label, size=11, color=FAINT, no_wrap=True),
                             ft.Text(
                                 value,
                                 size=11.5,
@@ -246,7 +245,7 @@ class ResultView:
                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
             ),
             padding=ft.Padding.symmetric(horizontal=10, vertical=7),
-            bgcolor=ft.Colors.with_opacity(0.38, WHITE),
+            bgcolor=ft.Colors.with_opacity(0.38, SURFACE),
             border=ft.Border.all(1, LINE_SOFT),
             border_radius=10,
         )
@@ -272,7 +271,6 @@ class ResultView:
                                     ft.Column(
                                         [
                                             ft.Text(label, size=14, weight=ft.FontWeight.W_700, color=INK),
-                                            ft.Text(en.upper(), size=8.5, color=FAINT),
                                         ],
                                         spacing=0,
                                     ),
@@ -284,7 +282,7 @@ class ResultView:
                             progress_track(value / maximum if maximum else 0, height=7, color=color),
                             ft.Row(
                                 [
-                                    ft.Text(f"满分 {fmt_score(maximum)}", size=9.5, color=FAINT),
+                                    ft.Text(f"满分 {fmt_score(maximum)}", size=11.5, color=FAINT),
                                     ft.Container(expand=True),
                                     ft.Text(
                                         (
@@ -292,7 +290,7 @@ class ResultView:
                                             if key in ("writing", "translation")
                                             else ("本卷未提供" if count == 0 else f"{right}/{total} 题正确")
                                         ),
-                                        size=9.5,
+                                        size=11.5,
                                         color=INK_SOFT,
                                         weight=ft.FontWeight.W_600,
                                     ),
@@ -334,14 +332,14 @@ class ResultView:
                                             ft.Text(title, size=13, weight=ft.FontWeight.W_700, color=INK),
                                             ft.Text(
                                                 f"{data.get('score_15', 0)} / 15 · 折算 {fmt_score(data.get('score_106', 0))} 分",
-                                                size=9.5,
+                                                size=11.5,
                                                 color=FAINT,
                                             ),
                                         ],
                                         spacing=0,
                                         expand=True,
                                     ),
-                                    pill("AI", bg=tint, fg=color, size=9),
+                                    pill("AI", bg=tint, fg=color, size=11),
                                 ],
                                 spacing=9,
                                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
@@ -357,7 +355,7 @@ class ResultView:
                                 [
                                     ft.Text(
                                         "提升建议：" + "；".join(improvements[:3]),
-                                        size=10,
+                                        size=11,
                                         color=MUTED,
                                         style=ft.TextStyle(height=1.5),
                                     )
@@ -370,7 +368,7 @@ class ResultView:
                                     frosted_panel(
                                         ft.Text(
                                             "修改示例：" + data.get("corrected_excerpt", ""),
-                                            size=10,
+                                            size=11,
                                             color=INK_SOFT,
                                             selectable=True,
                                             style=ft.TextStyle(height=1.55),
@@ -391,20 +389,21 @@ class ResultView:
                 )
             )
         error = self.record.get("ai_scoring_error")
+        bridge_pending = bool(self.record.get("bridge_pending")) or bool(self.record.get("bridge_task_id")) and not self.record.get("bridge_scored")
         return ft.Column(
             [
                 ft.Row(
                     [
                         ft.Text("AI 评分详情", size=17, weight=ft.FontWeight.W_700, color=INK),
                         ft.Container(expand=True),
-                        pill("15 分制折算", bg=INDIGO_LIGHT, fg=INDIGO, size=9),
+                        pill("15 分制折算", bg=INDIGO_LIGHT, fg=INDIGO, size=11),
                     ],
                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
                 ),
                 *(
                     [
                         ft.Container(
-                            content=ft.Text(f"评分提示：{error}", size=10, color=DANGER),
+                            content=ft.Text(f"评分提示：{error}", size=11, color=DANGER),
                             padding=10,
                             border_radius=10,
                             bgcolor=DANGER_BG,
@@ -413,10 +412,42 @@ class ResultView:
                     if error
                     else []
                 ),
+                *(
+                    [
+                        action_button(
+                            "合并 TeleAgent 评分",
+                            icon=ft.Icons.SYNC_ROUNDED,
+                            on_click=self._merge_bridge,
+                        )
+                    ]
+                    if bridge_pending
+                    else []
+                ),
                 ft.ResponsiveRow(cards, spacing=14, run_spacing=14),
             ],
             spacing=10,
         )
+
+    def _merge_bridge(self, _e=None) -> None:
+        """拉取 TeleAgent 桥接评分并重新渲染本页。"""
+        try:
+            from ..skill_bridge import merge_done_scores
+
+            merged, updated = merge_done_scores(self.store, self.store.path.parent)
+        except Exception:
+            merged, updated = 0, []
+        updated_record = next(
+            (r for r in updated if r.get("id") == self.record.get("id")), None
+        )
+        if updated_record is not None:
+            self.record = updated_record
+            self.app.notify("已合并 TeleAgent 评分。", "success")
+            self.app.navigate("result", record=self.record)
+        else:
+            self.app.notify(
+                "暂无新的评分结果：TeleAgent 会自动处理评分任务，稍后可再点合并。",
+                "info",
+            )
 
     def _lower(self) -> ft.Control:
         correct = int(self.record.get("correct", 0) or 0)
@@ -441,13 +472,13 @@ class ResultView:
                     content=ft.Column(
                         [
                             ft.Text(value, size=21, weight=ft.FontWeight.W_700, color=color, no_wrap=True),
-                            ft.Text(label, size=9.5, color=FAINT, no_wrap=True),
+                            ft.Text(label, size=11.5, color=FAINT, no_wrap=True),
                         ],
                         spacing=0,
                         horizontal_alignment=ft.CrossAxisAlignment.CENTER,
                     ),
                     padding=ft.Padding.symmetric(horizontal=8, vertical=11),
-                    bgcolor=ft.Colors.with_opacity(0.38, WHITE),
+                    bgcolor=ft.Colors.with_opacity(0.38, SURFACE),
                     border=ft.Border.all(1, LINE_SOFT),
                     border_radius=12,
                     expand=True,
@@ -460,7 +491,7 @@ class ResultView:
                         [
                             ft.Text("答题概况", size=16, weight=ft.FontWeight.W_700, color=INK),
                             ft.Container(expand=True),
-                            pill(f"错题 {wrong} 道", bg=BLUSH, fg=DANGER, size=9.5),
+                            pill(f"错题 {wrong} 道", bg=BLUSH, fg=DANGER, size=11.5),
                         ],
                         vertical_alignment=ft.CrossAxisAlignment.CENTER,
                     ),
@@ -471,7 +502,7 @@ class ResultView:
                             ft.Icon(ft.Icons.BOOKMARK_ROUNDED, size=15, color=DANGER),
                             ft.Text(
                                 f"{wrong} 道错误作答已自动收录错题本，可随时重做。",
-                                size=10.5,
+                                size=11.5,
                                 color=INK_SOFT,
                                 expand=True,
                             ),
@@ -479,7 +510,7 @@ class ResultView:
                                 "去复盘",
                                 variant="secondary",
                                 height=33,
-                                font_size=10.5,
+                                font_size=11.5,
                                 on_click=lambda: self.app.navigate("wrongbook"),
                             ),
                         ],
@@ -516,12 +547,12 @@ class ResultView:
                             ft.Column(
                                 [
                                     ft.Text("下一步建议", size=16, weight=ft.FontWeight.W_700, color=INK),
-                                    body("把失分点变成可执行任务", size=10.5),
+                                    body("把失分点变成可执行任务", size=11.5),
                                 ],
                                 spacing=2,
                                 expand=True,
                             ),
-                            pill("NEXT", bg=INDIGO_LIGHT, fg=INDIGO, size=9),
+                            pill("NEXT", bg=INDIGO_LIGHT, fg=INDIGO, size=11),
                         ],
                         vertical_alignment=ft.CrossAxisAlignment.CENTER,
                     ),
@@ -536,7 +567,7 @@ class ResultView:
                                                 ft.Text(f"优先补强 · {meta[1]}", size=12.5, weight=ft.FontWeight.W_700, color=INK),
                                                 ft.Text(
                                                     f"本次正确率 {weakest * 100:.0f}%",
-                                                    size=10,
+                                                    size=11,
                                                     color=FAINT,
                                                 ),
                                             ],
@@ -568,10 +599,10 @@ class ResultView:
                     ),
                     ft.Row(
                         [
-                            ft.Icon(ft.Icons.AUTO_AWESOME_ROUNDED, size=14, color=INDIGO),
+                            ft.Icon(ft.Icons.INFO_OUTLINE_ROUNDED, size=14, color=INDIGO),
                             ft.Text(
                                 "AI 学习计划接口已预留，可在设置中接入大模型。",
-                                size=9.5,
+                                size=11.5,
                                 color=FAINT,
                                 expand=True,
                             ),
