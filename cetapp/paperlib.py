@@ -1,4 +1,4 @@
-"""Paper library and scoring for imported CBT-style papers.
+﻿"""Paper library and scoring for imported CBT-style papers.
 
 A paper is intentionally stored as one self-contained JSON document.  Audio
 files live next to it so a paper folder is portable and can be moved/copied.
@@ -6,12 +6,14 @@ files live next to it so a paper folder is portable and can be moved/copied.
 from __future__ import annotations
 
 import json
+import re
 import os
 import shutil
 import sys
 from pathlib import Path
 from typing import Any
 
+from .listening_media import detect_audio_suffix
 from .listening_split import SCHEMA as LISTENING_SCHEMA
 from .utils import fmt_score, now_iso, uid
 
@@ -187,11 +189,27 @@ def paper_summary(paper: dict[str, Any]) -> dict[str, Any]:
 
 
 class PaperLibrary:
+    _trash_ids: set[str] = set()  # 回收站过滤器：软删除的试卷不出现在任何列表
+
     def __init__(self, data_dir: Path) -> None:
         self.data_dir = Path(data_dir)
         self.imported_dir = data_papers_dir(self.data_dir)
         self.papers: list[dict[str, Any]] = []
         self.reload()
+
+    @classmethod
+    def set_trash_filter(cls, ids: set[str]) -> None:
+        """设置回收站里的试卷 id；这些试卷仍占文件但不再可见。"""
+        cls._trash_ids = {str(i) for i in ids}
+
+    @classmethod
+    def apply_trash_filter(cls, papers: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        if not cls._trash_ids:
+            return papers
+        return [
+            p for p in papers
+            if p.get("paper", {}).get("id") not in cls._trash_ids
+        ]
 
     def reload(self) -> None:
         papers: list[dict[str, Any]] = []
@@ -218,11 +236,11 @@ class PaperLibrary:
             key=lambda p: p.get("paper", {}).get("created_at", ""),
             reverse=True,
         )
-        self.papers = builtin_papers + imported_papers
+        self.papers = self.apply_trash_filter(builtin_papers + imported_papers)
 
     def _load(self, path: Path) -> dict[str, Any] | None:
         try:
-            raw = json.loads(path.read_text(encoding="utf-8"))
+            raw = json.loads(path.read_text(encoding="utf-8-sig"))
             if raw.get("schema") != PAPER_SCHEMA:
                 return None
             return raw
@@ -261,8 +279,40 @@ class PaperLibrary:
             )
         for candidate in candidates:
             if candidate.is_file():
-                return candidate
+                return self._fix_audio_extension(paper, candidate)
         return None
+
+    def _fix_audio_extension(self, paper: dict[str, Any], audio_file: Path) -> Path:
+        """v1.4.1：自动修正存量错名音频（后缀≠真实格式）并回写试卷 JSON。
+
+        仅当后缀与 magic bytes 检测结果不符时动作；正常文件零开销。修复
+        导入于 v1.4.1 之前的“实为 M4A 却存成 .mp3”的库存（此类文件正是
+        播放报 mediasink 失败的元凶）。失败时静默返回原路径，不影响打开。"""
+        real_suffix = detect_audio_suffix(audio_file)
+        current_suffix = audio_file.suffix.lower()
+        if real_suffix == current_suffix:
+            return audio_file
+        target = audio_file.with_name("listening" + real_suffix)
+        try:
+            if target.exists():
+                target.unlink()
+            audio_file.rename(target)
+            rel_old = str(paper.get("listening", {}).get("audio") or paper.get("paper", {}).get("audio") or "")
+            rel_new = target.name
+            paper_path = paper.get("_path")
+            if str(audio_file.name) == rel_old or rel_old:
+                paper.setdefault("paper", {})["audio"] = rel_new
+                paper.setdefault("listening", {})["audio"] = rel_new
+                if paper_path and Path(paper_path).is_file():
+                    payload = json.loads(Path(paper_path).read_text(encoding="utf-8-sig"))
+                    payload.setdefault("paper", {})["audio"] = rel_new
+                    payload.setdefault("listening", {})["audio"] = rel_new
+                    Path(paper_path).write_text(
+                        json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+                    )
+        except Exception:
+            return audio_file
+        return target
 
     def paper_dir(self, paper: dict[str, Any]) -> Path | None:
         """Writable directory of an imported paper (built-in papers have none)."""
@@ -324,7 +374,8 @@ class PaperLibrary:
         target_dir = self.imported_dir / paper_id
         target_dir.mkdir(parents=True, exist_ok=True)
         if audio_source and Path(audio_source).exists():
-            suffix = Path(audio_source).suffix or ".mp3"
+            # v1.4.1：以真实格式（magic bytes）为准定后缀，防止“伪 mp3”导致 mediasink 失败
+            suffix = detect_audio_suffix(audio_source)
             audio_name = "listening" + suffix
             shutil.copy2(audio_source, target_dir / audio_name)
             paper["paper"]["audio"] = audio_name
@@ -338,11 +389,17 @@ class PaperLibrary:
         return self.get(paper_id) or paper
 
     def delete_imported(self, paper_id: str) -> None:
+        """物理删除试卷目录（含音频/切分）。对已进入回收站过滤器（不在
+        self.papers）的试卷同样有效。"""
         for paper in list(self.papers):
             if paper.get("paper", {}).get("id") == paper_id and not paper.get("_builtin"):
                 path = Path(paper.get("_path", ""))
                 if path.is_file():
                     shutil.rmtree(path.parent, ignore_errors=True)
+        if re.fullmatch(r"[A-Za-z0-9_\-]+", str(paper_id or "")):
+            target = self.imported_dir / str(paper_id)
+            if target.is_dir():
+                shutil.rmtree(target, ignore_errors=True)
         self.reload()
 
     def all_objective_questions(self) -> list[dict[str, Any]]:

@@ -16,8 +16,8 @@ flet pack main.py `
     --name "CET-Glass-Lab" `
     --product-name "CET Glass Lab" `
     --file-description "大学英语四六级全真模考系统" `
-    --product-version "1.0.0" `
-    --file-version "1.0.0.0" `
+    --product-version "1.4.1" `
+    --file-version "1.4.1.0" `
     --company-name "CET Glass Lab" `
     --copyright "Copyright (c) 2026 CET Glass Lab" `
     --icon "assets/app.ico" `
@@ -25,6 +25,10 @@ flet pack main.py `
     --hidden-import "cetapp.question_data" `
     --hidden-import "cetapp.paperlib" `
     --hidden-import "cetapp.pdf_import" `
+    --hidden-import "cetapp.rules_engine" `
+    --hidden-import "cetapp.skill_bridge" `
+    --hidden-import "cetapp.notes" `
+    --hidden-import "cetapp.views.notes" `
     --hidden-import "cetapp.views.paper_exam" `
     --hidden-import "cetapp.views.wordbook" `
     --hidden-import "cetapp.views.import_paper" `
@@ -47,14 +51,37 @@ flet pack main.py `
     --hidden-import "cetapp.listening_split" `
     --hidden-import "cetapp.listening_media" `
     --hidden-import "cetapp.listening_jobs" `
+    --hidden-import "reportlab" `
+    --hidden-import "cetapp.pdf_export" `
+    --hidden-import "cetapp.recycle" `
+    --hidden-import "cetapp.vocab" `
+    --hidden-import "cetapp.ai_notes" `
+    --hidden-import "cetapp.channel" `
+    --hidden-import "cetapp.views.dictionary" `
     --hidden-import "cetapp.views.listen_drill" `
+    --hidden-import "cetapp.views.study" `
+    --hidden-import "cetapp.views.reports" `
+    --hidden-import "cetapp.views.settings" `
     --distpath "dist" `
     -y `
-    '--' --collect-all ctranslate2 --collect-all faster_whisper --collect-all tokenizers --collect-binaries av
+    '--' --collect-all ctranslate2 --collect-all faster_whisper --collect-all tokenizers --collect-binaries av `
+    --exclude-module matplotlib --exclude-module pandas --exclude-module scipy `
+    --exclude-module PyQt6 --exclude-module PySide6
 
 if (-not (Test-Path "dist\CET-Glass-Lab.exe")) {
     throw "Packaging failed: dist\CET-Glass-Lab.exe not found"
 }
+
+# 随包内置 ASR 模型：免安装版（直接运行 dist exe）同样开箱即用
+Write-Host "[5/5] Bundle ASR model" -ForegroundColor Cyan
+$modelSrc = Join-Path $PSScriptRoot "models\faster-whisper-base.en"
+if (-not (Test-Path (Join-Path $modelSrc "model.bin"))) {
+    throw "Missing bundled model: $modelSrc"
+}
+$modelDst = Join-Path $PSScriptRoot "dist\models\faster-whisper-base.en"
+New-Item -ItemType Directory -Path (Split-Path $modelDst -Parent) -Force | Out-Null
+Copy-Item $modelSrc $modelDst -Recurse -Force
+Write-Host "Model bundled -> $modelDst"
 
 $size = [math]::Round((Get-Item "dist\CET-Glass-Lab.exe").Length / 1MB, 1)
 Write-Host "Done: dist\CET-Glass-Lab.exe ($($size) MB)" -ForegroundColor Green

@@ -1,6 +1,6 @@
 [project]
 name = "cet-glass-lab"
-version = "1.0.0"
+version = "1.4.1"
 description = "大学英语四六级全真模考系统 · 液态玻璃风格 · 本地 JSON 存储"
 readme = "README.md"
 requires-python = ">=3.10"

@@ -10,6 +10,7 @@ The output is one self-contained JSON document following
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from pathlib import Path
@@ -17,11 +18,15 @@ from typing import Any, Awaitable, Callable
 
 from pypdf import PdfReader
 
+from . import rules_engine
 from .ai_agent import AIAgentClient, AIAgentError
 from .paperlib import PAPER_SCHEMA
 from .utils import now_iso, uid
 
 Progress = Callable[[str, float], Awaitable[None] | None]
+
+RULES_TIMEOUT_SEC = 90.0   # 规则引擎（提取+结构解析）线程池限时
+LEGACY_TIMEOUT_SEC = 60.0  # 旧链路结构解析限时
 
 
 # ------------------------------------------------------------------ PDF text
@@ -600,8 +605,75 @@ async def build_imported_paper(
     answer_pdf: Path | None = None,
     agent: AIAgentClient | None = None,
     use_vision: bool = True,
+    use_rules: bool = True,
     progress: Progress | None = None,
 ) -> tuple[dict[str, Any], Path | None]:
+    """v1.4.0：`use_rules=False` 跳过本地规则引擎（导入页改为双通道后，
+    用户选「外部配置 AI」时走 AI 链路；选 TeleAgent 时由导入页直接落桥，
+    不到这里）。其余行为与既往一致。"""
+    audio_name = "listening" + (audio_path.suffix if audio_path else ".mp3")
+
+    # ------------------------------------------------ 新链路：本地规则引擎优先
+    # （v1.4.0 起导入页默认不再走本地规则引擎：导入页弹出通道选择框，
+    #   TeleAgent = skill_bridge 桥；外部 AI = use_rules=False 直达旧链路。
+    #   CLI/其他调用方保留 use_rules=True 以维持 rules_engine 单测可用。）
+    # 提取/解析包在线程池内执行并限时，防止扫描件/损坏 PDF 导致 UI 无限等待。
+    rules_paper: dict[str, Any] | None = None
+    rules_gaps: list[dict[str, Any]] = []
+    rules_engine_name = ""
+    if use_rules:
+        await _progress(progress, "规则引擎本地解析…", 0.08)
+        try:
+            rules_paper, rules_gaps, rules_info = await asyncio.wait_for(
+                asyncio.to_thread(
+                    rules_engine.parse_pdf_to_paper,
+                    question_pdf,
+                    answer_pdf=answer_pdf,
+                    title=title,
+                    level=level,
+                    duration_sec=duration_sec,
+                    audio_name=audio_name,
+                ),
+                timeout=RULES_TIMEOUT_SEC,
+            )
+            rules_engine_name = str(rules_info.get("engine", ""))
+        except asyncio.TimeoutError:
+            rules_gaps = [{"type": "engine", "no": 0, "line": 0,
+                           "reason": f"规则引擎超时（>{RULES_TIMEOUT_SEC:.0f} 秒，疑似扫描件或异常 PDF）"}]
+        except Exception as exc:
+            rules_gaps = [{"type": "engine", "no": 0, "line": 0, "reason": f"规则引擎异常：{exc}"}]
+
+    if rules_paper is not None:
+        await _progress(progress, "本地解析完成，校验通过…", 0.5)
+        paper = rules_paper
+        paper["import_meta"] = {
+            "question_pdf": question_pdf.name,
+            "answer_pdf": answer_pdf.name if answer_pdf else "",
+            "audio": audio_path.name if audio_path else "",
+            "imported_at": now_iso(),
+            "engine": "rules",
+            "engine_detail": rules_engine_name,
+            "gaps": [],
+        }
+        if agent and agent.available:
+            await enrich_with_ai(
+                agent,
+                paper,
+                answer_context=extract_pdf_text(answer_pdf) if answer_pdf else "",
+                progress=progress,
+            )
+        await _progress(progress, "生成试卷 JSON…", 0.98)
+        return paper, answer_pdf
+
+    # ------------------------------------------------ 旧链路：AI 可用时的增强解析
+    await _progress(progress, "读取试卷 PDF…", 0.04)
+    if not (agent and agent.available):
+        reason = str(rules_gaps[0].get("reason", "")) if rules_gaps else ""
+        raise ValueError(
+            "外部 AI 未配置，无法走 AI 解析链路"
+            + (f"（规则引擎未解析成功：{reason}）" if reason else "")
+            + "；请改选 TeleAgent 导入。"
+        )
     await _progress(progress, "读取试卷 PDF…", 0.04)
     text = extract_pdf_text(question_pdf)
     answer_text = extract_pdf_text(answer_pdf) if answer_pdf else ""
@@ -610,36 +682,47 @@ async def build_imported_paper(
     if use_vision and answer_pdf and len(answer_text.strip()) < 80 and agent and agent.available:
         answer_text = await ocr_scanned_pdf(agent, answer_pdf, progress=progress)
     await _progress(progress, "解析题目与答案结构…", 0.45)
-    audio_name = "listening" + (audio_path.suffix if audio_path else ".mp3")
     try:
-        paper = parse_cet_text(
-            text,
-            title=title,
-            level=level,
-            duration_sec=duration_sec,
-            audio_name=audio_name,
-            answer_text=answer_text,
+        paper = await asyncio.wait_for(
+            asyncio.to_thread(
+                parse_cet_text,
+                text,
+                title=title,
+                level=level,
+                duration_sec=duration_sec,
+                audio_name=audio_name,
+                answer_text=answer_text,
+            ),
+            timeout=LEGACY_TIMEOUT_SEC,
         )
+    except asyncio.TimeoutError as exc:
+        raise ValueError(f"旧链路结构解析超时（>{LEGACY_TIMEOUT_SEC:.0f} 秒，文本疑似扫描乱码）") from exc
     except ValueError:
         if not agent or not agent.available:
             raise
         answers = await extract_answer_key_with_ai(
             agent, text, answer_text, progress=progress
         )
-        paper = parse_cet_text(
-            text,
-            title=title,
-            level=level,
-            duration_sec=duration_sec,
-            audio_name=audio_name,
-            answer_text=answer_text,
-            answers_override=answers,
+        paper = await asyncio.wait_for(
+            asyncio.to_thread(
+                parse_cet_text,
+                text,
+                title=title,
+                level=level,
+                duration_sec=duration_sec,
+                audio_name=audio_name,
+                answer_text=answer_text,
+                answers_override=answers,
+            ),
+            timeout=LEGACY_TIMEOUT_SEC,
         )
     paper["import_meta"] = {
         "question_pdf": question_pdf.name,
         "answer_pdf": answer_pdf.name if answer_pdf else "",
         "audio": audio_path.name if audio_path else "",
         "imported_at": now_iso(),
+        "engine": "legacy",
+        "gaps": rules_gaps,
     }
     if agent and agent.available:
         await enrich_with_ai(

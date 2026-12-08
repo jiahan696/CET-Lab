@@ -39,6 +39,7 @@ from ..theme import (
     pill,
     progress_track,
     text_action,
+    SURFACE,
 )
 from ..utils import fmt_duration, fmt_score, full_date, percent, short_date
 
@@ -69,7 +70,6 @@ class HistoryView:
                 ),
                 pill(
                     f"最高 {fmt_score(stats['best_score'])} 分" if self.records else "尚无记录",
-                    icon=ft.Icons.EMOJI_EVENTS_ROUNDED,
                     bg=SAND,
                     fg=WARNING,
                 ),
@@ -115,7 +115,7 @@ class HistoryView:
     def _stats_row(self, stats: dict) -> ft.Control:
         cells = [
             self._stat(ft.Icons.FACT_CHECK_ROUNDED, INDIGO, INDIGO_LIGHT, "完成模考", str(stats["exam_count"]), "次"),
-            self._stat(ft.Icons.EMOJI_EVENTS_ROUNDED, WARNING, SAND, "最高总分", fmt_score(stats["best_score"]), "分"),
+            self._stat(ft.Icons.INSIGHTS_ROUNDED, WARNING, SAND, "最高总分", fmt_score(stats["best_score"]), "分"),
             self._stat(ft.Icons.INSIGHTS_ROUNDED, SUCCESS, MINT, "平均正确率", percent(stats["avg_accuracy"], 1), ""),
             self._stat(ft.Icons.TIMER_ROUNDED, DANGER, BLUSH, "最近总分", fmt_score(stats["last_score"]) if self.records else "—", "分"),
         ]
@@ -131,28 +131,21 @@ class HistoryView:
         suffix: str,
     ) -> ft.Control:
         return glass_card(
-            ft.Row(
+            ft.Column(
                 [
-                    icon_box(icon, color=color, bg=tint, size=38, icon_size=18, radius=12),
-                    ft.Column(
+                    ft.Text(label, size=11, color=FAINT, no_wrap=True),
+                    ft.Row(
                         [
-                            ft.Text(label, size=10.5, color=FAINT, no_wrap=True),
-                            ft.Row(
-                                [
-                                    ft.Text(value, size=22, weight=ft.FontWeight.W_700, color=INK, no_wrap=True),
-                                    ft.Text(suffix, size=9.5, color=FAINT) if suffix else ft.Container(),
-                                ],
-                                spacing=2,
-                                vertical_alignment=ft.CrossAxisAlignment.END,
-                            ),
+                            ft.Text(value, size=23, weight=ft.FontWeight.W_700, color=INK, no_wrap=True),
+                            ft.Text(suffix, size=11, color=FAINT) if suffix else ft.Container(),
                         ],
-                        spacing=1,
+                        spacing=2,
+                        vertical_alignment=ft.CrossAxisAlignment.END,
                     ),
                 ],
-                spacing=10,
-                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                spacing=4,
             ),
-            padding=16,
+            padding=14,
             col={"xs": 6, "md": 3},
         )
 
@@ -180,25 +173,25 @@ class HistoryView:
                                 spacing=2,
                                 expand=True,
                             ),
-                            pill("LAST 10", bg=TEAL_LIGHT, fg=TEAL_DARK, size=9),
+                            pill("LAST 10", bg=TEAL_LIGHT, fg=TEAL_DARK, size=11),
                         ],
                         vertical_alignment=ft.CrossAxisAlignment.CENTER,
                     ),
                     ft.Container(
                         content=chart,
-                        padding=ft.Padding.only(top=12),
-                        height=205,
+                        padding=ft.Padding.only(top=10),
+                        height=160,
                     ),
                 ],
                 spacing=10,
             ),
-            padding=22,
+            padding=16,
             col={"xs": 12, "lg": 7},
         )
 
     def _bar(self, record: dict, latest: bool) -> ft.Control:
         score = float(record.get("score", 0) or 0)
-        height = max(14.0, min(126.0, 126.0 * score / 710.0))
+        height = max(12.0, min(96.0, 96.0 * score / 710.0))
         color = TEAL if latest else INDIGO
         bar = ft.Container(
             width=38,
@@ -215,17 +208,17 @@ class HistoryView:
             [
                 ft.Text(
                     fmt_score(score),
-                    size=10,
+                    size=11,
                     color=color,
                     weight=ft.FontWeight.W_700,
                     no_wrap=True,
                 ),
                 ft.Container(
-                    height=132,
+                    height=100,
                     alignment=ft.Alignment(0, 1),
                     content=bar,
                 ),
-                ft.Text(short_date(record.get("completed_at", "")), size=9, color=FAINT, no_wrap=True),
+                ft.Text(short_date(record.get("completed_at", "")), size=11, color=FAINT, no_wrap=True),
                 ft.Container(width=4, height=4, border_radius=2, bgcolor=color if latest else "#E2E9F1"),
             ],
             spacing=4,
@@ -247,8 +240,8 @@ class HistoryView:
             rows.append(
                 ft.Row(
                     [
-                        icon_box(icon, color=color, bg=tint, size=30, icon_size=14, radius=9),
-                        ft.Text(label, size=11, color=INK_SOFT, weight=ft.FontWeight.W_600),
+                        ft.Container(width=6, height=6, border_radius=3, bgcolor=color),
+                        ft.Text(label, size=11.5, color=INK_SOFT, weight=ft.FontWeight.W_600),
                         ft.Container(expand=True),
                         ft.Text(
                             fmt_score(sections.get(key, 0)),
@@ -269,7 +262,7 @@ class HistoryView:
                             ft.Column(
                                 [
                                     ft.Text("最近一次", size=17, weight=ft.FontWeight.W_700, color=INK),
-                                    body(full_date(last.get("completed_at", "")), size=10.5),
+                                    body(full_date(last.get("completed_at", "")), size=11.5),
                                 ],
                                 spacing=2,
                                 expand=True,
@@ -290,7 +283,7 @@ class HistoryView:
                                 ft.Column(
                                     [
                                         ft.Text(fmt_score(last.get("score", 0)), size=34, weight=ft.FontWeight.W_800, color=TEAL_DARK),
-                                        ft.Text("最近总分", size=9.5, color=FAINT),
+                                        ft.Text("最近总分", size=11.5, color=FAINT),
                                     ],
                                     spacing=0,
                                 ),
@@ -298,7 +291,7 @@ class HistoryView:
                                 ft.Column(
                                     [
                                         ft.Text(percent(last.get("accuracy", 0)), size=16, weight=ft.FontWeight.W_700, color=INK),
-                                        ft.Text("整体正确率", size=9.5, color=FAINT),
+                                        ft.Text("整体正确率", size=11.5, color=FAINT),
                                     ],
                                     spacing=0,
                                     horizontal_alignment=ft.CrossAxisAlignment.END,
@@ -307,7 +300,7 @@ class HistoryView:
                         ),
                         padding=13,
                         border_radius=13,
-                        bgcolor=ft.Colors.with_opacity(0.42, WHITE),
+                        bgcolor=ft.Colors.with_opacity(0.42, SURFACE),
                         border=ft.Border.all(1, LINE_SOFT),
                     ),
                     ft.Column(rows, spacing=9),
@@ -317,7 +310,7 @@ class HistoryView:
                             ft.Icon(ft.Icons.LIGHTBULB_ROUNDED, size=14, color=WARNING),
                             ft.Text(
                                 self._suggestion(last),
-                                size=10.5,
+                                size=11.5,
                                 color=INK_SOFT,
                                 style=ft.TextStyle(height=1.5),
                                 expand=True,
@@ -329,7 +322,7 @@ class HistoryView:
                 ],
                 spacing=12,
             ),
-            padding=22,
+            padding=16,
             col={"xs": 12, "lg": 5},
         )
 
@@ -352,7 +345,7 @@ class HistoryView:
             [
                 ft.Text("全部记录", size=19, weight=ft.FontWeight.W_700, color=INK),
                 ft.Container(expand=True),
-                ft.Text(f"共 {len(self.records)} 次", size=10.5, color=FAINT, no_wrap=True),
+                ft.Text(f"共 {len(self.records)} 次", size=11.5, color=FAINT, no_wrap=True),
             ],
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
         )
@@ -373,7 +366,7 @@ class HistoryView:
                                 alignment=ft.Alignment(0, 0),
                                 content=ft.Column(
                                     [
-                                        ft.Text(short_date(record.get("completed_at", "")), size=9.5, color=INDIGO),
+                                        ft.Text(short_date(record.get("completed_at", "")), size=11.5, color=INDIGO),
                                         ft.Text(record.get("level", "CET-4").replace("CET-", ""), size=13, weight=ft.FontWeight.W_700, color=INK),
                                     ],
                                     spacing=0,
@@ -392,11 +385,11 @@ class HistoryView:
                                                 max_lines=1,
                                                 overflow=ft.TextOverflow.ELLIPSIS,
                                             ),
-                                            pill("自动交卷" if timeout else "手动交卷", bg=WARNING_BG if timeout else "#EEF5F2", fg=WARNING if timeout else SUCCESS, size=9),
+                                            pill("自动交卷" if timeout else "手动交卷", bg=WARNING_BG if timeout else "#EEF5F2", fg=WARNING if timeout else SUCCESS, size=11),
                                         ],
                                         spacing=7,
                                     ),
-                                    ft.Text(full_date(record.get("completed_at", "")), size=10, color=FAINT),
+                                    ft.Text(full_date(record.get("completed_at", "")), size=11, color=FAINT),
                                 ],
                                 spacing=2,
                                 expand=True,
@@ -404,7 +397,7 @@ class HistoryView:
                             ft.Column(
                                 [
                                     ft.Text(fmt_score(record.get("score", 0)), size=28, weight=ft.FontWeight.W_800, color=TEAL_DARK, no_wrap=True),
-                                    ft.Text(f"/ 710", size=9, color=FAINT, no_wrap=True),
+                                    ft.Text(f"/ 710", size=11, color=FAINT, no_wrap=True),
                                 ],
                                 spacing=0,
                                 horizontal_alignment=ft.CrossAxisAlignment.END,
@@ -432,7 +425,7 @@ class HistoryView:
                                     content=ft.Column(
                                         [
                                             ft.Text(percent(record.get("accuracy", 0)), size=16, weight=ft.FontWeight.W_700, color=INK, no_wrap=True),
-                                            ft.Text("正确率", size=9.5, color=FAINT, no_wrap=True),
+                                            ft.Text("正确率", size=11.5, color=FAINT, no_wrap=True),
                                         ],
                                         spacing=0,
                                         horizontal_alignment=ft.CrossAxisAlignment.END,
@@ -446,10 +439,10 @@ class HistoryView:
                     ft.Row(
                         [
                             ft.Icon(ft.Icons.SCHEDULE_ROUNDED, size=13, color=FAINT),
-                            ft.Text(f"用时 {fmt_duration(record.get('duration_sec', 0))}", size=10, color=FAINT),
+                            ft.Text(f"用时 {fmt_duration(record.get('duration_sec', 0))}", size=11, color=FAINT),
                             ft.Text(
                                 f" · 客观题正确率 {percent(record.get('accuracy', 0))}" if "writing" in sections else "",
-                                size=10,
+                                size=11,
                                 color=FAINT,
                             ),
                             ft.Container(expand=True),
@@ -457,7 +450,7 @@ class HistoryView:
                                 "查看成绩详情",
                                 lambda r=record: self.app.show_history_detail(r),
                                 icon=ft.Icons.ARROW_FORWARD_ROUNDED,
-                                size=10.5,
+                                size=11.5,
                             ),
                         ],
                         spacing=6,
@@ -473,14 +466,14 @@ class HistoryView:
         return ft.Container(
             content=ft.Column(
                 [
-                    ft.Text(label, size=9.5, color=FAINT),
+                    ft.Text(label, size=11.5, color=FAINT),
                     ft.Text(fmt_score(value), size=14, weight=ft.FontWeight.W_700, color=color, no_wrap=True),
                     progress_track(float(value) / maximum if maximum else 0, height=3, color=color),
                 ],
                 spacing=4,
             ),
             padding=ft.Padding.symmetric(horizontal=10, vertical=7),
-            bgcolor=ft.Colors.with_opacity(0.38, WHITE),
+            bgcolor=ft.Colors.with_opacity(0.38, SURFACE),
             border=ft.Border.all(1, LINE_SOFT),
             border_radius=10,
             expand=True,

@@ -60,3 +60,10 @@ desktop.ini
 *.png
 !assets/app_icon.png
 !docs/*.png
+
+# Rules-engine CLI intermediates
+.temp/
+
+# Local source snapshot / bundled ASR model
+cet/
+models/

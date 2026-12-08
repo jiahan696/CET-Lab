@@ -44,10 +44,7 @@ class ListeningJob:
     def update_progress(self, payload: dict[str, Any]) -> None:
         self.progress.update(payload)
         phase = payload.get("phase")
-        if phase == "download":
-            name = payload.get("file", "")
-            self.progress["message"] = f"下载模型 {name} · {payload.get('percent', 0)}%"
-        elif phase == "transcribe":
+        if phase == "transcribe":
             done = float(payload.get("done_sec", 0.0) or 0.0)
             total = float(payload.get("total_sec", 0.0) or 0.0)
             self.progress["message"] = f"转写中 {_clock(done)} / {_clock(total)}"

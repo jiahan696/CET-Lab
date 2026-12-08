@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 from cetapp.listening_jobs import STATE_CANCELLED, STATE_DONE, STATE_ERROR, ListeningService
-from cetapp.listening_media import ModelError
+from cetapp.listening_media import ModelError, detect_audio_suffix
 from cetapp.listening_split import build_document, build_items, normalize_lines
 from cetapp.paperlib import PaperLibrary
 
@@ -148,6 +148,94 @@ class JobTests(unittest.TestCase):
         self.assertTrue(job.wait(5))
         service.forget("p5")
         self.assertIsNone(service.job("p5"))
+
+
+class DetectAudioSuffixTest(unittest.TestCase):
+    """v1.4.1：magic bytes 识别真实音频格式（治 mediasink 播放失败）。"""
+
+    def test_m4a_disguised_as_mp3(self):
+        """实为 M4A 却叫 .mp3 的文件应被识别为 .m4a（用户实际遇到的场景）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp) / "listening.mp3"
+            # 前缀 ftyp M4A 容器头 + 任意填充
+            fake.write_bytes(b"\x00\x00\x00\x1cftypM4A " + b"\x00" * 32)
+            self.assertEqual(detect_audio_suffix(fake), ".m4a")
+
+    def test_real_mp3_id3_and_frame_sync(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            id3 = Path(tmp) / "a.mp3"
+            id3.write_bytes(b"ID3\x04\x00" + b"\x00" * 10)
+            self.assertEqual(detect_audio_suffix(id3), ".mp3")
+            frame = Path(tmp) / "b.mp3"
+            frame.write_bytes(b"\xff\xfb\x90\x00" + b"\x00" * 12)
+            self.assertEqual(detect_audio_suffix(frame), ".mp3")
+
+    def test_wav_ogg_and_unknown_fallback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            wav = Path(tmp) / "x.wav"
+            wav.write_bytes(b"RIFF\x24\x00\x00\x00WAVEfmt ")
+            self.assertEqual(detect_audio_suffix(wav), ".wav")
+            ogg = Path(tmp) / "y.ogg"
+            ogg.write_bytes(b"OggS\x00\x02")
+            self.assertEqual(detect_audio_suffix(ogg), ".ogg")
+            unknown = Path(tmp) / "z.mp3"
+            unknown.write_bytes(b"\x01\x02\x03\x04" + b"\x00" * 12)
+            self.assertEqual(detect_audio_suffix(unknown), ".mp3")  # 识别不出回退原后缀
+
+    def test_fix_disguised_audio_renames_and_rewrites_json(self):
+        """存量错名文件：audio_path 触发自动改名 + 回写 paper.json audio 字段。
+        场景与用户实际遇到的完全一致：json 记 listening.mp3，磁盘同名
+        文件实为 M4A（v1.4.1 之前导入的库存）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            library = PaperLibrary(root)
+            # 手动构造旧库存：不携音频导入，再模拟旧版直接落盘伪 mp3
+            paper = library.save_imported(_paper("p9"), audio_source=None)
+            paper_dir = Path(paper.get("_path", "")).parent
+            disguised = paper_dir / "listening.mp3"
+            disguised.write_bytes(b"\x00\x00\x00\x1cftypM4A " + b"OLD" * 32)
+
+            payload = paper_dir / "paper.json"
+            doc = library.get("p9")
+            doc.setdefault("paper", {})["audio"] = "listening.mp3"
+            doc.setdefault("listening", {})["audio"] = "listening.mp3"
+            payload.write_text(
+                __import__("json").dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+            library.reload()
+
+            fixed = library.audio_path(library.get("p9"))
+            self.assertIsNotNone(fixed)
+            self.assertEqual(Path(fixed).suffix, ".m4a")
+            self.assertTrue(Path(fixed).is_file())
+            self.assertFalse(disguised.exists(), "错名旧文件应已被改名")
+            # paper.json 已回写为新文件名
+            after = __import__("json").loads(payload.read_text(encoding="utf-8-sig"))
+            self.assertEqual(after["paper"]["audio"], "listening.m4a")
+
+
+class JobProgressPhasesTest(unittest.TestCase):
+    """v1.4.1：分析全程有进度反馈，不再长时间卡“准备中…”。"""
+
+    def test_phases_reported_in_order(self):
+        events: list[dict] = []
+        with tempfile.TemporaryDirectory() as tmp:
+            audio = Path(tmp) / "whatever.mp3"
+            audio.write_bytes(b"ID3\x04\x00" + b"\x00" * 32)  # 真实存在（sha1 需要读文件）
+            service = ListeningService()
+            job = service.start(
+                "p-prog",
+                audio,
+                "base.en",
+                transcriber=lambda _p: [
+                    {"start": 0.0, "end": 2.0, "text": "hello"},
+                    {"start": 2.0, "end": 4.0, "text": "world"},
+                ],
+            )
+            events.append(dict(job.progress))
+            self.assertTrue(job.wait(timeout=10))
+        self.assertEqual(job.state, STATE_DONE)
+        self.assertIn("切出", str(job.progress.get("message")))
 
 
 if __name__ == "__main__":

@@ -16,7 +16,7 @@ import flet as ft
 from flet_audio import Audio, AudioState
 
 from ..listening_jobs import STATE_CANCELLED, STATE_DONE, STATE_ERROR, STATE_RUNNING
-from ..listening_media import MODELS, model_ready
+from ..listening_media import MODELS, model_available
 from ..listening_split import (
     build_document,
     clamp_range,
@@ -61,6 +61,7 @@ from ..theme import (
     pill,
     progress_track,
     text_action,
+    DIALOG_BG,
 )
 from ..utils import fmt_clock
 
@@ -353,7 +354,7 @@ class ListenDrillView:
             actions.append(
                 action_button(
                     "重新分析" if self._items else "开始分析",
-                    icon=ft.Icons.AUTO_AWESOME_ROUNDED,
+                    icon=ft.Icons.INFO_OUTLINE_ROUNDED,
                     height=38,
                     font_size=12.5,
                     on_click=lambda: self._start_analysis(paper),
@@ -408,14 +409,14 @@ class ListenDrillView:
                         [
                             ft.Column(
                                 [
-                                    ft.Text("试卷", size=10, color=FAINT, weight=ft.FontWeight.W_600),
+                                    ft.Text("试卷", size=11, color=FAINT, weight=ft.FontWeight.W_600),
                                     picker,
                                 ],
                                 spacing=2,
                             ),
                             ft.Column(
                                 [
-                                    ft.Text("识别模型", size=10, color=FAINT, weight=ft.FontWeight.W_600),
+                                    ft.Text("识别模型", size=11, color=FAINT, weight=ft.FontWeight.W_600),
                                     model_picker,
                                 ],
                                 spacing=2,
@@ -485,7 +486,7 @@ class ListenDrillView:
                 [
                     ft.Row(
                         [
-                            icon_box(ft.Icons.AUTO_AWESOME_ROUNDED, color=TEAL, bg=TEAL_LIGHT, size=40, icon_size=18),
+                            icon_box(ft.Icons.INFO_OUTLINE_ROUNDED, color=TEAL, bg=TEAL_LIGHT, size=40, icon_size=18),
                             ft.Column(
                                 [
                                     ft.Text("正在分析听力音频", size=14, weight=ft.FontWeight.W_700, color=INK),
@@ -501,9 +502,9 @@ class ListenDrillView:
                     ),
                     self._progress_bar,
                     ft.Text(
-                        "第一次分析会先下载识别模型；分析在后台进行，离开这一页也不会中断。"
+                        "分析在后台进行，离开这一页也不会中断；识别模型已随安装包内置，全程离线。"
                         + (f" 音频总长 {fmt_clock(total)}。" if total else ""),
-                        size=10.5,
+                        size=11.5,
                         color=FAINT,
                     ),
                 ],
@@ -514,8 +515,8 @@ class ListenDrillView:
 
     def _empty_analysis(self, paper: dict[str, Any], job) -> ft.Control:
         model = self.app.store.asr_model()
-        ready = model_ready(model, self.app.store.path.parent)
-        size_hint = "已就绪" if ready else f"约 {MODELS[model]['approx_mb']} MB"
+        ready = model_available(model, self.app.store.path.parent)
+        size_hint = "已就绪（内置）" if ready else "模型文件缺失（重新安装可恢复）"
         error = ""
         if job is not None and job.state == STATE_ERROR:
             error = job.error or "分析失败"
@@ -530,7 +531,7 @@ class ListenDrillView:
                     [
                         action_button(
                             "开始分析",
-                            icon=ft.Icons.AUTO_AWESOME_ROUNDED,
+                            icon=ft.Icons.INFO_OUTLINE_ROUNDED,
                             on_click=lambda: self._start_analysis(paper),
                         ),
                         action_button(
@@ -563,10 +564,10 @@ class ListenDrillView:
         label = item["label"] if item else "未选择条目"
         kind_cn, kind_fg, kind_bg = self._kind_style(item["kind"] if item else "unknown")
         self._bar = progress_track(0, height=6, color=TEAL)
-        self._pos_text = ft.Text("00:00", size=10, color=FAINT)
+        self._pos_text = ft.Text("00:00", size=11, color=FAINT)
         self._status_text = ft.Text(
             "点条目右侧「精听」开始" if item is None else "播放中",
-            size=10,
+            size=11,
             color=FAINT,
         )
         return self._card(
@@ -580,7 +581,7 @@ class ListenDrillView:
                                     ft.Row(
                                         [
                                             ft.Text(label, size=15, weight=ft.FontWeight.W_700, color=INK),
-                                            pill(kind_cn, bg=kind_bg, fg=kind_fg, size=9),
+                                            pill(kind_cn, bg=kind_bg, fg=kind_fg, size=11),
                                         ],
                                         spacing=8,
                                         tight=True,
@@ -605,9 +606,9 @@ class ListenDrillView:
                     ),
                     ft.Row(
                         [
-                            ft.Text("循环本条", size=10, color=MUTED),
+                            ft.Text("循环本条", size=11, color=MUTED),
                             ft.Switch(value=self._loop, on_change=self._on_loop_change),
-                            ft.Text("含题目", size=10, color=MUTED),
+                            ft.Text("含题目", size=11, color=MUTED),
                             ft.Switch(value=self._include_questions, on_change=self._on_include_change),
                             ft.Dropdown(
                                 value=f"{self._speed:g}x",
@@ -693,7 +694,7 @@ class ListenDrillView:
         transcript_lines = [
             ft.Row(
                 [
-                    ft.Text(fmt_clock(float(line.get("start", 0.0))), size=9, color=FAINT, width=42),
+                    ft.Text(fmt_clock(float(line.get("start", 0.0))), size=11, color=FAINT, width=42),
                     ft.Text(
                         str(line.get("text", "")),
                         size=11.5,
@@ -726,9 +727,9 @@ class ListenDrillView:
                                 ),
                             ),
                             ft.Text(item["label"], size=14.5, weight=ft.FontWeight.W_700, color=INK),
-                            pill(kind_cn, bg=kind_bg, fg=kind_fg, size=9),
+                            pill(kind_cn, bg=kind_bg, fg=kind_fg, size=11),
                             *(
-                                [pill("手动", bg="#F1F3F5", fg=MUTED, size=9)]
+                                [pill("手动", bg="#F1F3F5", fg=MUTED, size=11)]
                                 if item.get("source") == "manual"
                                 else []
                             ),
@@ -740,7 +741,7 @@ class ListenDrillView:
                     ),
                     ft.Text(
                         " · ".join(meta_bits),
-                        size=10,
+                        size=11,
                         color=FAINT,
                         width=max(200, self._card_width() - 60),
                     ),
@@ -763,38 +764,38 @@ class ListenDrillView:
                                 "设为起点",
                                 lambda i=item: self._use_playhead(i, "start"),
                                 icon=ft.Icons.FIRST_PAGE_ROUNDED,
-                                size=10.5,
+                                size=11.5,
                             ),
                             text_action(
                                 "设为终点",
                                 lambda i=item: self._use_playhead(i, "end"),
                                 icon=ft.Icons.LAST_PAGE_ROUNDED,
-                                size=10.5,
+                                size=11.5,
                             ),
                             text_action(
                                 "拆分",
                                 lambda i=item: self._split(i),
                                 icon=ft.Icons.CONTENT_CUT_ROUNDED,
-                                size=10.5,
+                                size=11.5,
                             ),
                             text_action(
                                 "合并下一条",
                                 lambda i=item: self._merge(i),
                                 icon=ft.Icons.MERGE_TYPE_ROUNDED,
-                                size=10.5,
+                                size=11.5,
                             ),
                             text_action(
                                 "改名",
                                 lambda i=item: self._rename(i),
                                 icon=ft.Icons.DRIVE_FILE_RENAME_OUTLINE_ROUNDED,
-                                size=10.5,
+                                size=11.5,
                             ),
                             text_action(
                                 "删除",
                                 lambda i=item: self._delete(i),
                                 icon=ft.Icons.DELETE_OUTLINE_ROUNDED,
                                 color=DANGER,
-                                size=10.5,
+                                size=11.5,
                             ),
                         ],
                         spacing=14,
@@ -809,7 +810,7 @@ class ListenDrillView:
                                     [
                                         ft.Text(
                                             f"默认只播正文（到 {fmt_clock(body_end)}），可在上方开「含题目」",
-                                            size=9.5,
+                                            size=11.5,
                                             color=FAINT,
                                         ),
                                         ft.Column(
@@ -1007,15 +1008,13 @@ class ListenDrillView:
         model = self.app.store.asr_model()
 
         def launch() -> None:
-            if model_ready(model, self.app.store.path.parent):
+            if model_available(model, self.app.store.path.parent):
                 self._launch_job(paper, model)
                 return
-            self.app.confirm(
-                "需要先下载识别模型",
-                f"模型 {model} 约 {MODELS[model]['approx_mb']} MB，只需下载一次，之后完全离线可用。"
-                f"下载后会在本机 CPU 上转写这套听力。继续吗？",
-                confirm_label="下载并分析",
-                on_confirm=lambda: self._launch_job(paper, model),
+            # 模型既不在本机缓存也不随包可用：报错引导重装，绝不弹下载
+            self.app.notify(
+                "识别模型文件缺失：模型随安装包内置，重新安装 CET-Lab 即可恢复（全程无需联网）。",
+                "error",
             )
 
         if self._items:
@@ -1073,18 +1072,18 @@ class ListenDrillView:
 
         def run() -> None:
             self._release_audio()
-            self.library.delete_imported(paper_id)
+            # v1.3.0：软删除优先（回收站）；内置样卷保持直接删
+            self.app._delete_paper_soft_or_hard(paper)
             self._paper_id = None
             self._items = []
             self._document = None
             self._playing_id = None
             self._stale_reason = None
-            self.app.notify("试卷已删除。", "success")
             self.app.rerender()
 
         self.app.confirm(
             f"删除「{title}」？",
-            "会删除整套试卷目录（含听力音频和切分结果），不可撤销。",
+            "这套试卷将移入回收站（可在设置中恢复；关闭回收站则连同听力音频与切分结果直接删除）。",
             confirm_label="删除试卷",
             danger=True,
             on_confirm=run,
@@ -1265,7 +1264,7 @@ class ListenDrillView:
 
         dialog = ft.AlertDialog(
             modal=True,
-            bgcolor=ft.Colors.with_opacity(0.97, WHITE),
+            bgcolor=DIALOG_BG,
             shape=ft.RoundedRectangleBorder(radius=22),
             title=ft.Text(title, size=17, weight=ft.FontWeight.W_700, color=INK),
             content=ft.Container(width=340, content=field),

@@ -48,6 +48,9 @@ class FakeStore:
     def set_asr_model(self, name: str) -> bool:
         return True
 
+    def settings_get(self, key: str, fallback: Any = None) -> Any:
+        return fallback
+
 
 class FakeApp:
     def __init__(self, library: PaperLibrary) -> None:
@@ -71,6 +74,10 @@ class FakeApp:
         handler = kwargs.get("on_confirm")
         if handler is not None:
             handler()
+
+    def _delete_paper_soft_or_hard(self, paper: Any) -> None:
+        # v1.3.0：listen_drill 删除试卷走 app 的软删除入口；测试环境直接物理删除
+        self.library.delete_imported(paper.get("paper", {}).get("id", ""))
 
 
 def _segments() -> list[dict]:
